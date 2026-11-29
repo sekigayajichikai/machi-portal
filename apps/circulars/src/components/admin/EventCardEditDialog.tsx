@@ -173,23 +173,55 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
       .then(setPdfChoices)
       .catch(() => setPdfChoices([])); // 読めなくてもこの予定の号のPDFだけで動く
   }, []);
-  /** 選択肢を「この予定の号」→ 他の号（発行日の新しい順）に並べる。同じPDFが公開版と下書きの両方にあるときは先に出た方だけ */
+  /**
+   * 選択肢を号ごとにまとめる。号は発行日の新しい順（この予定の号もその並びの中。一覧に無ければ先頭）。
+   * 同じPDFが2つの号にあるときは、この予定の号 → 新しい号の順で先に出た方だけ。
+   * 画面は「号を選ぶ → その号のPDFを選ぶ」の2段（2026-11-29。全部の号を1本の一覧に並べると100行近くになり、
+   * 予定の号と違う号のPDFが見つけられなかったため）。同じ題名のPDFは発行元や「◯つ目」を添えて見分ける
+   */
   const pdfGroups = useMemo(() => {
-    if (!card) return [] as Array<{ key: string; label: string; pdfs: Array<{ url: string; label: string }> }>;
+    type Group = { key: string; label: string; pdfs: Array<{ url: string; label: string }> };
+    if (!card) return [] as Group[];
     const seen = new Set<string>();
-    const groups: Array<{ key: string; label: string; pdfs: Array<{ url: string; label: string }> }> = [];
-    const push = (key: string, label: string, pdfs: Array<{ url: string; label: string }>) => {
+    const take = (pdfs: Array<{ url: string; label: string; publisher?: string }>) => {
       const fresh = pdfs.filter((p) => !seen.has(p.url));
       fresh.forEach((p) => seen.add(p.url));
-      if (fresh.length > 0) groups.push({ key, label, pdfs: fresh });
+      const count = (key: string, list: string[]) => list.filter((k) => k === key).length;
+      const labels = fresh.map((p) => p.label);
+      const withPublisher = fresh.map((p) => (count(p.label, labels) > 1 && p.publisher ? `${p.label}（${p.publisher}）` : p.label));
+      const nth = new Map<string, number>();
+      return fresh.map((p, i) => {
+        const label = withPublisher[i];
+        if (count(label, withPublisher) < 2) return { url: p.url, label };
+        const n = (nth.get(label) ?? 0) + 1;
+        nth.set(label, n);
+        return { url: p.url, label: `${label}（${n}つ目）` };
+      });
     };
-    push(card.newsletter_id, `この予定の号（${card.newsletter_title ?? ''}）`, card.newsletter_pdfs);
+    const ownLabel = `${card.newsletter_title ?? ''}${card.newsletter_status === 'draft' ? '（下書き）' : ''}（この予定の号）`;
+    const own: Group = { key: card.newsletter_id, label: ownLabel, pdfs: take(card.newsletter_pdfs) };
+    const groups: Group[] = [];
+    let ownPlaced = false;
     for (const c of pdfChoices) {
-      if (c.newsletter_id === card.newsletter_id) continue;
-      push(c.newsletter_id, `${c.title}${c.status === 'draft' ? '（下書き）' : ''}`, c.pdfs);
+      if (c.newsletter_id === card.newsletter_id) {
+        if (own.pdfs.length > 0) groups.push(own);
+        ownPlaced = true;
+        continue;
+      }
+      const pdfs = take(c.pdfs);
+      if (pdfs.length > 0) groups.push({ key: c.newsletter_id, label: `${c.title}${c.status === 'draft' ? '（下書き）' : ''}`, pdfs });
     }
+    if (!ownPlaced && own.pdfs.length > 0) groups.unshift(own);
     return groups;
   }, [card, pdfChoices]);
+  /** 2段の1段目で選んでいる号。null のあいだは、今付いているPDFの号 → この予定の号 → 先頭の号 の順で決める */
+  const [pdfIssueKey, setPdfIssueKey] = useState<string | null>(null);
+  const pdfIssue = useMemo(() => {
+    const picked = pdfIssueKey ? pdfGroups.find((g) => g.key === pdfIssueKey) : undefined;
+    if (picked) return picked;
+    const current = form?.source_pdf_url ? pdfGroups.find((g) => g.pdfs.some((p) => p.url === form.source_pdf_url)) : undefined;
+    return current ?? pdfGroups.find((g) => g.key === card?.newsletter_id) ?? pdfGroups[0] ?? null;
+  }, [pdfIssueKey, pdfGroups, form?.source_pdf_url, card?.newsletter_id]);
   /** 今の由来PDFの名前（どの号のものでも）。form は読み込みが終わるまで null なので ?. で触る（null のまま触ると開いた瞬間に真っ白になる） */
   const currentPdfLabel = useMemo(
     () => (form?.source_pdf_url ? pdfGroups.flatMap((g) => g.pdfs).find((p) => p.url === form.source_pdf_url)?.label ?? card?.source_pdf_label ?? null : null),
@@ -613,27 +645,44 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
 
             {/* 由来PDF（号のPDFから選ぶ） */}
             <div>
-              <label className={labelCls}>由来PDF（チラシ。週次配信の画像とリンク先に使います。他の号のPDFも選べます）</label>
-              <select
-                value={form.source_pdf_url ?? ''}
-                onChange={(e) => set({ source_pdf_url: e.target.value || null })}
-                className={inputCls}
-                disabled={pdfGroups.length === 0 && !form.source_pdf_url}
-              >
-                <option value="">（なし）</option>
-                {pdfGroups.map((g) => (
-                  <optgroup key={g.key} label={g.label}>
-                    {g.pdfs.map((p) => (
-                      <option key={p.url} value={p.url}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-                {form.source_pdf_url && !pdfGroups.some((g) => g.pdfs.some((p) => p.url === form.source_pdf_url)) && (
-                  <option value={form.source_pdf_url}>（回覧板の一覧に無いPDF）</option>
-                )}
-              </select>
+              <label className={labelCls}>由来PDF（チラシ。週次配信の画像とリンク先に使います。左で号を選ぶと、右にその号のPDFが出ます）</label>
+              {/* 2段: 号を選ぶ → その号のPDFを選ぶ。号を切り替えただけでは由来PDFは変わらない（PDFを選んだときに変わる） */}
+              <div className="flex flex-col sm:flex-row gap-1.5">
+                <select
+                  aria-label="由来PDFの号"
+                  value={pdfIssue?.key ?? ''}
+                  onChange={(e) => setPdfIssueKey(e.target.value)}
+                  className={`${inputCls} sm:w-2/5`}
+                  disabled={pdfGroups.length === 0}
+                >
+                  {pdfGroups.length === 0 && <option value="">（PDFのある号がありません）</option>}
+                  {pdfGroups.map((g) => (
+                    <option key={g.key} value={g.key}>
+                      {g.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="由来PDF"
+                  value={form.source_pdf_url ?? ''}
+                  onChange={(e) => set({ source_pdf_url: e.target.value || null })}
+                  className={`${inputCls} sm:flex-1`}
+                  disabled={pdfGroups.length === 0 && !form.source_pdf_url}
+                >
+                  <option value="">（なし）</option>
+                  {(pdfIssue?.pdfs ?? []).map((p) => (
+                    <option key={p.url} value={p.url}>
+                      {p.label}
+                    </option>
+                  ))}
+                  {/* 今付いているPDFが、選んでいる号のものでないとき（別の号・一覧に無い）も、選択中として見えるようにする */}
+                  {form.source_pdf_url && !(pdfIssue?.pdfs ?? []).some((p) => p.url === form.source_pdf_url) && (
+                    <option value={form.source_pdf_url}>
+                      {currentPdfLabel ? `${currentPdfLabel}（いま付いているPDF・別の号）` : '（回覧板の一覧に無いPDF）'}
+                    </option>
+                  )}
+                </select>
+              </div>
               {/* 他の号のPDFが付いているときは、どの号のものかを見出しの下に出す */}
               {form.source_pdf_url && !card.newsletter_pdfs.some((p) => p.url === form.source_pdf_url) && (
                 <p className="text-[11px] text-slate-600 mt-1">

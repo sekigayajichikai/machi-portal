@@ -121,7 +121,7 @@ export interface AdminEventCard extends PublicEventCard {
   /** 号の発行日。同じ催しが2つの号に載っているとき、どちらが新しい案内かの目安に使う */
   newsletter_issue_date?: string | null;
   /** 号の元PDF一覧（由来PDFの選択肢） */
-  newsletter_pdfs: Array<{ url: string; label: string }>;
+  newsletter_pdfs: PdfChoice[];
   /** リンク記事の載っている号の題名（同じ号なら出さない判断は画面側で） */
   linked_article_newsletter_title?: string | null;
 }
@@ -166,16 +166,18 @@ const ADMIN_CARD_SELECT =
   '*, newsletters(title,status,issue_date,source_pdf_url,source_pdf_urls), linked_article:articles!linked_article_id(id,title,source,thumbnail_url,attachments,newsletter_id,newsletters(title))';
 
 /** 号の元PDF一覧（source_pdf_urls。古いデータは文字列の配列）を { url, label } の配列にする */
-type PdfSourceRow = { source_pdf_urls?: unknown; source_pdf_url?: string | null } | null | undefined;
-function parsePdfEntries(nl: PdfSourceRow): Array<{ url: string; label: string }> {
+/** 号のPDF 1本（由来PDFの選択肢）。publisher は同じ題名のPDFを見分けるために添える */
+export type PdfChoice = { url: string; label: string; publisher?: string };
+type PdfSourceRow ={ source_pdf_urls?: unknown; source_pdf_url?: string | null } | null | undefined;
+function parsePdfEntries(nl: PdfSourceRow): PdfChoice[] {
   const entries: unknown[] = Array.isArray(nl?.source_pdf_urls) ? nl.source_pdf_urls : [];
   const pdfs = entries
-    .map((raw, i) => {
+    .map((raw, i): PdfChoice | null => {
       if (typeof raw === 'string') return { url: raw, label: `PDF ${i + 1}` };
       const e = raw as { url?: string; label?: string; publisher?: string } | null;
-      return e?.url ? { url: e.url, label: e.label || e.publisher || `PDF ${i + 1}` } : null;
+      return e?.url ? { url: e.url, label: e.label || e.publisher || `PDF ${i + 1}`, publisher: e.publisher || '' } : null;
     })
-    .filter((p): p is { url: string; label: string } => !!p);
+    .filter((p): p is PdfChoice => !!p);
   if (pdfs.length === 0 && nl?.source_pdf_url) pdfs.push({ url: nl.source_pdf_url, label: 'PDF 1' });
   return pdfs;
 }
@@ -186,7 +188,7 @@ export interface NewsletterPdfChoice {
   title: string;
   status: string;
   issue_date: string | null;
-  pdfs: Array<{ url: string; label: string }>;
+  pdfs: PdfChoice[];
 }
 
 /**
