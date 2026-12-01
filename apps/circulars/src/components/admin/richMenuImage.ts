@@ -8,7 +8,7 @@
  * タブ … 上部15%に2つか3つのタブ。押すと別のメニュー（エイリアス）に切り替わる（richmenuswitch）
  *   組は4つ（TAB_PAIRS）: ホーム／マイメニュー（登録済みの全員）、
  *   利用登録／ホーム／問い合わせ（未登録の人向け。3タブ。2026-12-01）、地区長・班長向け／防災訓練（後回し）、
- *   ホーム／マイメニュー／登録のお願い（管理者＝DX委員向け。住民に説明するとき、登録済み・未登録の両方のメニューを見せられる。2026-12-01。2枚目は同日に 問い合わせ → マイメニュー）
+ *   ホーム／マイメニュー／利用登録（管理者＝DX委員向け。住民に説明するとき、登録済み・未登録の両方のメニューを見せられる。2026-12-01。2枚目は同日に 問い合わせ → マイメニュー）
  *
  * 仕様: docs/リッチメニュー.md
  */
@@ -50,9 +50,9 @@ export const MENU_ROLES: MenuRole[] = ['normal', 'normal_2', 'promo', 'normal_pr
 export type RoleGroup = 'registered' | 'unregistered' | 'admin' | 'reserved';
 export const ROLE_GROUPS: Array<{ key: RoleGroup; label: string; note: string }> = [
   { key: 'registered', label: '利用登録済みの人に出る', note: 'ホーム｜マイメニュー の2タブ。「ホーム（1枚目）」を全員の既定にする' },
-  { key: 'unregistered', label: '未登録の人に出る', note: '登録のお願い｜ホーム｜問い合わせ の3タブ。名簿GASが毎晩、未登録の人にだけ紐づける。全員の既定にはしない' },
-  // 管理者（DX委員）は住民に説明する役なので、登録済みの人のメニューと、登録のお願いの両方を1つの組で見られるようにする（2026-12-01）
-  { key: 'admin', label: '管理者に出る', note: 'ホーム｜マイメニュー｜登録のお願い の3タブ。住民に説明するときに使う。1枚目を「管理者だけに反映」で紐づける。名簿GASはこの組に触らない' },
+  { key: 'unregistered', label: '未登録の人に出る', note: '利用登録｜ホーム｜問い合わせ の3タブ。名簿GASが毎晩、未登録の人にだけ紐づける。全員の既定にはしない' },
+  // 管理者（DX委員）は住民に説明する役なので、登録済みの人のメニューと、利用登録の両方を1つの組で見られるようにする（2026-12-01）
+  { key: 'admin', label: '管理者に出る', note: 'ホーム｜マイメニュー｜利用登録 の3タブ。住民に説明するときに使う。1枚目を「管理者だけに反映」で紐づける。名簿GASはこの組に触らない' },
   // 予約: 中身と見せ方だけ先に作っておき、まだだれにも出さないメニュー（防災訓練。2026-12-01）。
   // 出す時期が来たら、LINE に反映して③で対象の人（班長・地区長）に紐づける。終わったら紐づけを外せば元のメニューに戻る
   { key: 'reserved', label: '予約（まだだれにも出していない）', note: '先に作っておくメニュー。「＋」で足したメニューもここに入る。出す時期が来たら、LINE に反映して手順Cで対象の人に紐づける。それまではだれにも出ない' },
@@ -61,13 +61,13 @@ export const ROLES: Array<{ key: MenuRole; group: RoleGroup; label: string; hint
   { key: 'normal', group: 'registered', label: 'ホーム（1枚目）', hint: '全員の既定。上のタブで2枚目「マイメニュー」に切り替えられる' },
   { key: 'normal_2', group: 'registered', label: 'マイメニュー（2枚目）', hint: '全員向けの2枚目（登録内容・お問い合わせ）。「ホーム」とタブで切り替え' },
   { key: 'bosai', group: 'reserved', label: '防災訓練タブ（班長・地区長）', hint: '予約中。訓練の時期に、地区長・班長にだけ出す2枚目（エイリアス menu-leader / menu-bosai を登録するまで名簿GASは何もしない）' },
-  { key: 'promo', group: 'unregistered', label: '登録のお願い（1枚目）', hint: '未登録の人にだけ紐づけて出す（名簿GASが毎晩同期）。上のタブで2枚目「ホーム（登録前）」・3枚目「問い合わせ（登録前）」に切り替えられる' },
-  { key: 'normal_pre', group: 'unregistered', label: 'ホーム（登録前・2枚目）', hint: '登録のお願いの2枚目。未登録の人がタブで切り替えて見る。中身は登録済み向けの「ホーム」と同じ' },
-  { key: 'inquiry_pre', group: 'unregistered', label: '問い合わせ（登録前・3枚目）', hint: '登録のお願いの3枚目。未登録の人がタブで切り替えて問い合わせる。タブが3つなので、登録済み向けの「問い合わせ」とは別に作る' },
+  { key: 'promo', group: 'unregistered', label: '利用登録（1枚目）', hint: '未登録の人にだけ紐づけて出す（名簿GASが毎晩同期）。上のタブで2枚目「ホーム（登録前）」・3枚目「問い合わせ（登録前）」に切り替えられる' },
+  { key: 'normal_pre', group: 'unregistered', label: 'ホーム（登録前・2枚目）', hint: '利用登録の2枚目。未登録の人がタブで切り替えて見る。中身は登録済み向けの「ホーム」と同じ' },
+  { key: 'inquiry_pre', group: 'unregistered', label: '問い合わせ（登録前・3枚目）', hint: '利用登録の3枚目。未登録の人がタブで切り替えて問い合わせる。タブが3つなので、登録済み向けの「問い合わせ」とは別に作る' },
   { key: 'admin_normal', group: 'admin', label: 'ホーム（管理者・1枚目）', hint: '管理者（DX委員）にだけ出す1枚目。手順Bの「管理者だけに反映」で紐づける。中身は「ホーム」と同じ' },
   // 役割の名前 admin_inquiry は、2枚目が「問い合わせ」だったころのまま（保存済みの行がこの名前なので変えない）。いまの中身はマイメニュー（2026-12-01）
   { key: 'admin_inquiry', group: 'admin', label: 'マイメニュー（管理者・2枚目）', hint: '管理者向けの2枚目。中身は登録済みの人の「マイメニュー（2枚目）」と連結' },
-  { key: 'admin_promo', group: 'admin', label: '登録のお願い（管理者・3枚目）', hint: '管理者向けの3枚目。中身は未登録の人の「登録のお願い」と連結' },
+  { key: 'admin_promo', group: 'admin', label: '利用登録（管理者・3枚目）', hint: '管理者向けの3枚目。中身は未登録の人の「利用登録」と連結' },
 ];
 
 /**
@@ -76,7 +76,7 @@ export const ROLES: Array<{ key: MenuRole; group: RoleGroup; label: string; hint
  *   ホーム（2026-12-01 に「通常」から呼び替え。住民に見える名前なので、スマホで見慣れた言葉にした） …… 登録済みの「ホーム（1枚目）」が元。未登録の人の2枚目・管理者の1枚目が同じ中身
  *   マイメニュー …… 登録済みの「マイメニュー（2枚目）」が元。管理者の2枚目が同じ中身（2026-12-01。それまでは「問い合わせ」と連結）
  *   問い合わせ …… 未登録の人の3枚目が元。同じ中身を使うメニューは、いまは無い
- *   登録のお願い …… 未登録の人の1枚目が元。管理者の3枚目が同じ中身
+ *   利用登録 …… 未登録の人の1枚目が元。管理者の3枚目が同じ中身
  * 元を保存・LINE に反映すると、管理画面（RichMenuManager の syncLinked）が同じ中身のメニューも保存・反映する。
  * 元でないメニューの画面では中身を直せない（直せるのはタブだけ）。手持ちの画像は連結しない（タブの帯が違うので自動生成にする）
  */
@@ -91,7 +91,7 @@ export const CONTENT_PAGES: Array<{ role: MenuRole; label: string }> = [
   { role: 'normal', label: 'ホーム' },
   { role: 'normal_2', label: 'マイメニュー' },
   { role: 'inquiry_pre', label: '問い合わせ' },
-  { role: 'promo', label: '登録のお願い' },
+  { role: 'promo', label: '利用登録' },
   { role: 'bosai', label: '防災訓練' },
 ];
 
@@ -105,10 +105,10 @@ export const TAB_PAIRS: Record<'normal' | 'bosai' | 'touroku' | 'admin', { label
   normal: { labels: ['ホーム', 'マイメニュー'], aliases: ['menu-normal', 'menu-normal-2'] },
   /** 地区長・班長向け ⇄ 防災訓練（地区長・班長に紐づける。後回し） */
   bosai: { labels: ['いつもの', '防災訓練'], aliases: ['menu-leader', 'menu-bosai'] },
-  /** 登録のお願い ⇄ ホーム（登録前） ⇄ 問い合わせ（登録前）（未登録の人に紐づける。2026-12-01 に3タブへ。タブの名前は、管理者の組・メニューの名前と同じ「登録のお願い」にそろえた） */
-  touroku: { labels: ['登録のお願い', 'ホーム', '問い合わせ'], aliases: ['menu-touroku', 'menu-normal-pre', 'menu-toiawase-pre'] },
-  /** ホーム ⇄ マイメニュー ⇄ 登録のお願い（管理者＝DX委員に紐づける。名簿GAS の RICHMENU_ALIASES には入れない＝GAS は触らない） */
-  admin: { labels: ['ホーム', 'マイメニュー', '登録のお願い'], aliases: ['menu-admin', 'menu-admin-2', 'menu-admin-3'] },
+  /** 利用登録 ⇄ ホーム（登録前） ⇄ 問い合わせ（登録前）（未登録の人に紐づける。2026-12-01 に3タブへ）。名前は「利用登録」で統一（「登録のお願い」と2通りあった。2026-12-01 はなさんの決定） */
+  touroku: { labels: ['利用登録', 'ホーム', '問い合わせ'], aliases: ['menu-touroku', 'menu-normal-pre', 'menu-toiawase-pre'] },
+  /** ホーム ⇄ マイメニュー ⇄ 利用登録（管理者＝DX委員に紐づける。名簿GAS の RICHMENU_ALIASES には入れない＝GAS は触らない） */
+  admin: { labels: ['ホーム', 'マイメニュー', '利用登録'], aliases: ['menu-admin', 'menu-admin-2', 'menu-admin-3'] },
 };
 
 /** 組から TabsDef を作る（配列は毎回コピーして、定義どうしで共有しない） */
@@ -132,7 +132,8 @@ export function upgradeTabs(role: MenuRole, tabs: TabsDef | null): TabsDef | nul
 /** 以前の既定のタブの文言。保存済みのメニューがこの並びのままなら、開いたときにいまの既定へ置き換える */
 const RETIRED_TAB_LABELS: string[][] = [
   ['ホーム', '問い合わせ', '登録のお願い'], // 管理者の組。2026-12-01 に2枚目を「マイメニュー」へ
-  ['利用登録', 'ホーム', '問い合わせ'], // 未登録の人の組。2026-12-01 に1枚目を「登録のお願い」へ（名前が2通りあった）
+  ['ホーム', 'マイメニュー', '登録のお願い'], // 管理者の組。同日に3枚目を「利用登録」へ（名前を統一）
+  ['登録のお願い', 'ホーム', '問い合わせ'], // 未登録の人の組。同上
 ];
 
 /** 役割ごとの、「上にタブを付ける」をオンにしたときの既定（どの組の何枚目か） */
@@ -344,7 +345,7 @@ export const SAMPLE_DEFS: Record<string, RichMenuDef> = {
       { icon: 'icon:message-circle-question-mark', label: '登録について\n質問する', action: { type: 'message', text: '利用登録に関するお問い合わせ' } },
     ],
   },
-  // ---- 管理者（DX委員）向けの3タブ: ホーム｜マイメニュー｜登録のお願い。中身は住民に出ているものと同じにして、説明に使う ----
+  // ---- 管理者（DX委員）向けの3タブ: ホーム｜マイメニュー｜利用登録。中身は住民に出ているものと同じにして、説明に使う ----
   admin_normal: {
     role: 'admin_normal',
     name: '通常（管理者）',
@@ -369,7 +370,7 @@ export const SAMPLE_DEFS: Record<string, RichMenuDef> = {
   },
   admin_promo: {
     role: 'admin_promo',
-    name: '登録のお願い（管理者）',
+    name: '利用登録（管理者）',
     chatBarText: 'メニューを開く',
     template: 'promo',
     colors: PROMO_COLORS,

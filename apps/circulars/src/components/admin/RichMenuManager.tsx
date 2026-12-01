@@ -1037,7 +1037,16 @@ export const RichMenuManager: React.FC = () => {
             const members = allRoles.filter((r) => r.group === g.key).sort((a, b) => defaultTabsFor(a.key).position - defaultTabsFor(b.key).position);
             return (
               <div key={g.key} className={`flex flex-col sm:flex-row gap-x-4 gap-y-2 rounded-lg border px-3 py-3 ${activeGroup ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200'}`}>
-                <div className={`shrink-0 sm:w-36 flex items-center justify-center rounded-lg px-3 py-2 text-lg font-bold ${tag.cls}`}>{tag.name}</div>
+                {/* 名札を押すと、その組（1枚目）が選ばれる。反映も紐づけも組ごとに動かすので、相手から選べるようにした（2026-12-01） */}
+                <button
+                  type="button"
+                  onClick={() => members[0] && !activeGroup && switchRole(members[0].key)}
+                  aria-pressed={activeGroup}
+                  title={`「${tag.name}」の組を選ぶ`}
+                  className={`shrink-0 sm:w-36 flex items-center justify-center rounded-lg px-3 py-2 text-lg font-bold transition ${tag.cls} ${activeGroup ? 'ring-2 ring-indigo-500' : 'hover:ring-2 hover:ring-slate-400 cursor-pointer'}`}
+                >
+                  {tag.name}
+                </button>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1">
                     {members.map((r, i) => {
