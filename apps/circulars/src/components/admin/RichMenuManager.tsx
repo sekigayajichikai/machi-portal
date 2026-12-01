@@ -231,8 +231,19 @@ export const RichMenuManager: React.FC = () => {
   }, [def]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const preview = useMemo(() => renderRichMenu(def), [def, fontTick]);
-  useEffect(() => {
-    const c = canvasRef.current;
+  /**
+   * ❶「中身を作る」に出す見た目: タブなし（中身は部品。タブは ❷ で対象ごとに付く。2026-12-01）。
+   * 手持ちの画像を使うメニューは、画像そのものにタブが入っているので、そのまま見せる
+   */
+  const contentDef = useMemo<RichMenuDef>(() => (customImage || savedImageUrl || !def.tabs ? def : { ...def, tabs: null }), [def, customImage, savedImageUrl]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const contentPreview = useMemo(() => (contentDef === def ? preview : renderRichMenu(contentDef)), [contentDef, preview, fontTick]);
+  /** ❷ の「LINE に出る見た目」（タブ付き）を描くキャンバス */
+  const lineCanvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => paintMenu(canvasRef.current, contentPreview), [contentPreview, customImage, savedImageUrl, savedLoaded]);
+  useEffect(() => paintMenu(lineCanvasRef.current, preview), [preview, customImage, savedImageUrl, savedLoaded]);
+  /** キャンバスに、手持ちの画像（あれば）か、定義から作った画像を描く */
+  const paintMenu = (c: HTMLCanvasElement | null, preview: HTMLCanvasElement) => {
     // 保存済みを読み終えるまでは描かない（既定デザインがちらつくのを防ぐ）
     if (!c || !savedLoaded) return;
     c.width = RM_W / 4;
@@ -259,7 +270,7 @@ export const RichMenuManager: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [preview, customImage, savedImageUrl, savedLoaded]);
+  };
 
   const update = (patch: Partial<RichMenuDef>) => setDef((d) => ({ ...d, ...patch }));
   /** タブを変えると上の帯が変わるので、保存した画像（Storage）ではなく定義からの自動生成に切り替える（古い画像のまま LINE に送らないため） */
@@ -604,7 +615,7 @@ export const RichMenuManager: React.FC = () => {
               <div className="relative">
                 <canvas ref={canvasRef} className="block w-full" />
                 {/* 押せる範囲（LINE に登録する領域と同じ）。記号を押すと、右のそのアクションが開く */}
-                {showAreas && savedLoaded && tileRects(def).map((r, i) => (
+                {showAreas && savedLoaded && tileRects(contentDef).map((r, i) => (
                   <button
                     key={i}
                     type="button"
@@ -629,6 +640,7 @@ export const RichMenuManager: React.FC = () => {
               <input type="checkbox" checked={showAreas} onChange={(e) => setShowAreas(e.target.checked)} />
               押せる範囲と記号（A・B…）を重ねて見せる
             </label>
+            {contentDef !== def && <p className="text-sm text-slate-500">ここは中身だけです。上のタブは、下の「2 対象ごとのリッチメニュー構成」で付きます。</p>}
 
             {/* ❶ では保存だけ。LINE に出すのは ❷ の手順A（直した直後に住民のメニューが変わらないように。2026-12-01） */}
             <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-3 py-3 space-y-2">
@@ -915,6 +927,13 @@ export const RichMenuManager: React.FC = () => {
             <span className="ml-2 text-sm font-normal text-slate-600">中身は「{contentPages.find((c) => c.role === contentRole)?.label}」（上の 1 で直します）</span>
           </p>
           <p className="text-sm text-slate-600 mt-1">{allRoles.find((r) => r.key === role)?.hint}</p>
+          {/* LINE に出る見た目（タブ付き）。❶ のプレビューは中身だけなので、タブはここで確かめる */}
+          <div className="mt-3 max-w-xs">
+            <p className="text-sm font-bold text-slate-600">LINE に出る見た目{def.tabs ? '（タブ付き）' : '（タブなし）'}</p>
+            <div className="mt-1 rounded-lg border border-slate-300 overflow-hidden bg-white">
+              <canvas ref={lineCanvasRef} className="block w-full" />
+            </div>
+          </div>
           <div className="grid gap-4 lg:grid-cols-2 mt-3">
           <div className="space-y-3 min-w-0">
             {/* タブ */}
