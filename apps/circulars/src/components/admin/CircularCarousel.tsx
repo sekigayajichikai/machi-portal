@@ -6,6 +6,8 @@
  *   - 記事の ☆ はここで付け外しできる（articles.is_pinned。回覧板のページでも、同じ重要度の中で先に出る）
  *   - 右に LINE での見え方の見本。画像が無い記事は、見出しを大きな文字にした色つきの箱になる
  *   - 「この人に送る」で、選んだ相手にだけテストとして送る（相手の一覧は週次配信と共通）
+ *   - 「全員に配信」で、公式LINEの友だち全員に送る（2026-12-01。公開済みの号だけ。確認あり）
+ *   - 送ったもの（テスト・全員）は配信履歴に残し、画面の下に出す（circular_notice_sends）
  * 全員への配信は、まだこの画面には無い（見本で形を決めてから足す）。
  *
  * 組み立て: circularCarouselFlex.ts ／ 送信: Edge Function line-broadcast（週次配信と同じ）
@@ -18,12 +20,15 @@ import {
   updateArticle,
   sendLineMessages,
   listLineTestRecipients,
+  recordCircularNoticeSend,
+  getCircularNoticeSends,
   type Article,
   type Newsletter,
   type LineTestRecipient,
+  type CircularNoticeSend,
 } from '@cc-saas/shared';
-import { Loader2, Newspaper, Send, Star } from 'lucide-react';
-import { showError, showToast } from '@/components/ui/feedback';
+import { Loader2, Newspaper, Send, Star, Users } from 'lucide-react';
+import { showError, showToast, appConfirm } from '@/components/ui/feedback';
 import { siteUrl } from './weeklyDigestCore';
 import { markAsTestMessages } from './weeklyFlex';
 import { TestRecipientsButton } from './TestRecipients';
@@ -188,15 +193,78 @@ export const CircularCarousel: React.FC = () => {
     }
   };
 
+  /**
+   * 配信履歴（新しい順）。null は「履歴の表がまだ無い・読めない」（SQL が未適用）。空の一覧とは区別して、画面で知らせる
+   */
+  const [history, setHistory] = useState<CircularNoticeSend[] | null>([]);
+  const loadHistory = () => getCircularNoticeSends().then(setHistory).catch(() => setHistory(null));
+  useEffect(() => {
+    loadHistory();
+  }, []);
+  /** この号を、すでに全員に送っているか（二重配信に気づくため） */
+  const alreadyBroadcast = history?.find((h) => h.mode === 'broadcast' && h.newsletter_id === issueId) ?? null;
+
+  /** 送ったものを履歴に残して、一覧を読み直す（残せなくても送信は済んでいるので、止めない） */
+  const record = async (mode: 'user' | 'broadcast', lineStatus: number, recipientName: string | null) => {
+    await recordCircularNoticeSend({
+      newsletter_id: issue?.id ?? null,
+      issue_title: issue?.title ?? null,
+      mode,
+      recipient_name: recipientName,
+      text: intro,
+      card_count: items.length,
+      messages,
+      line_status: lineStatus,
+    });
+    await loadHistory();
+  };
+
   /** 選んだ相手にだけ、テストとして送る */
   const sendTest = async () => {
     if (!recipient || messages.length === 0) return;
     setBusy('send');
     try {
-      await sendLineMessages('user', markAsTestMessages(messages), { to: recipient.line_user_id });
+      const result = await sendLineMessages('user', markAsTestMessages(messages), { to: recipient.line_user_id });
       showToast(`${recipient.name}さんに送りました（テスト配信）`);
+      await record('user', result.status, recipient.name);
     } catch (e: any) {
       showError(e?.message ?? '送れませんでした');
+    } finally {
+      setBusy(null);
+    }
+  };
+  /**
+   * 公式LINEの友だち全員に送る（取り消せない）。先に3つ確かめる:
+   *   - 号が公開済みか（公開前だと、カードのリンク先が開けない）
+   *   - リンク先が本番のサイトか（手元の画面から送ると http://localhost… が全員に届く。週次配信で 2026-10-05 に実際に起きた）
+   *   - 押した人の確認（同じ号を前に全員へ送っていれば、そのことも伝える）
+   */
+  const broadcast = async () => {
+    if (!issue || messages.length === 0) return;
+    if (issue.status !== 'published') {
+      showError('この号はまだ公開していません。全員に送るのは、公開してからにしてください（カードのリンク先が開けません）。');
+      return;
+    }
+    const base = siteUrl();
+    if (/^https?:\/\/(localhost|127\.|192\.168\.|\[::1\])/.test(base)) {
+      console.error(`リンク先が ${base} のため全員には送らない。本番の管理画面から送ること`);
+      showError('この画面からは全員に送れません（リンク先が本番のサイトになっていません）。本番の管理画面から送ってください。');
+      return;
+    }
+    const ok = await appConfirm({
+      title: '友だち全員に配信しますか？',
+      message: `「${issue.title}」の回覧板のお知らせ（文と、カード ${items.length} 枚）を、公式LINEの友だち全員に送ります。取り消しはできません。先に「この人に送る」で見た目を確かめてください。${alreadyBroadcast ? `\n\n⚠ この号は ${new Date(alreadyBroadcast.sent_at).toLocaleString('ja-JP')} に、すでに全員へ配信しています。` : ''}`,
+      confirmLabel: '全員に配信する',
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy('broadcast');
+    try {
+      const result = await sendLineMessages('broadcast', messages);
+      showToast('友だち全員に配信しました');
+      await record('broadcast', result.status, null);
+    } catch (e: any) {
+      showError(e?.message ?? '配信できませんでした');
     } finally {
       setBusy(null);
     }
@@ -494,7 +562,55 @@ export const CircularCarousel: React.FC = () => {
                 {busy === 'validate' ? '確かめています…' : 'LINE の形式チェック（送らない）'}
               </button>
             </div>
-            <p className="text-[11px] text-slate-500">送るときは「＜テスト配信＞」が付きます。全員への配信は、この画面にはまだありません。</p>
+            <p className="text-[11px] text-slate-500">送るときは「＜テスト配信＞」が付きます。</p>
+          </div>
+
+          {/* 全員に配信（週次配信と同じ line-broadcast。公開済みの号だけ。押すと確認が出る） */}
+          <div className="rounded-lg border border-red-200 bg-red-50/40 px-3 py-3 space-y-2">
+            <p className="text-xs font-bold text-slate-700">全員に配信する</p>
+            {alreadyBroadcast && (
+              <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5">
+                ⚠ この号は、すでに全員へ配信しています（{new Date(alreadyBroadcast.sent_at).toLocaleString('ja-JP')}）。二重配信に注意してください。
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={broadcast}
+                disabled={!!busy || !issue || messages.length === 0 || issue.status !== 'published'}
+                title="公式LINEの友だち全員に配信します（確認あり）"
+                className="flex items-center gap-1 px-3 py-2 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
+              >
+                {busy === 'broadcast' ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />} 全員に配信
+              </button>
+              {issue && issue.status !== 'published' && <span className="text-xs text-amber-700">この号を公開すると、押せるようになります。</span>}
+            </div>
+            <p className="text-[11px] text-slate-500">全員配信は、公式LINEの通数（無料枠は月200通）を「友だちの人数」ぶん使います。テストは1通です。取り消しはできません。</p>
+          </div>
+
+          {/* 配信履歴（この画面から送ったもの。新しい順） */}
+          <div className="rounded-lg border border-slate-200 px-3 py-3 space-y-2">
+            <p className="text-xs font-bold text-slate-700">配信履歴</p>
+            {history === null ? (
+              <p className="text-xs text-amber-700">
+                履歴を残す表がまだありません。Supabase の SQL Editor で <code className="font-mono">sql/migrations/2026-12-01-circular-notice-sends.sql</code> を実行すると、ここに残るようになります（送信そのものは、今のままでもできます）。
+              </p>
+            ) : history.length === 0 ? (
+              <p className="text-xs text-slate-500">まだありません。</p>
+            ) : (
+              <ul className="text-xs text-slate-600 space-y-1">
+                {history.slice(0, 12).map((h) => (
+                  <li key={h.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="tabular-nums">{new Date(h.sent_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                    <span className={`px-1.5 py-0.5 rounded font-bold ${h.mode === 'broadcast' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>
+                      {h.mode === 'broadcast' ? '全員配信' : `テスト${h.recipient_name ? `（${h.recipient_name}さん）` : ''}`}
+                    </span>
+                    <span className="font-bold text-slate-700">{h.issue_title ?? '（号の名前なし）'}</span>
+                    {h.card_count != null && <span>カード {h.card_count} 枚</span>}
+                    {h.line_status && h.line_status >= 300 ? <span className="text-red-700">（LINE {h.line_status}）</span> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       </div>
