@@ -55,6 +55,12 @@ import {
 import { ICON_PREFIX, LINE_ICONS } from './richMenuIcons';
 import { TestRecipientsButton } from './TestRecipients';
 
+/**
+ * 文字の大きさ（2026-12-01）: LINE公式アカウントの管理画面と並べると全体に小さかったので、この画面の文字を一段ずつ大きくした。
+ * いちばん小さい文字は 14px（text-sm）。これより小さい text-xs・text-[11px] は、この画面では使わない。
+ * 大きさの比は LINE公式アカウントの管理画面に合わせた（スクリーンショットから見積もり。補足 0.8：本文・入力 1：項目の見出し 1.25：画面の見出し 1.5）。
+ * ここでは 補足 14px：本文・入力 16px：項目の見出し（テンプレート・画像・アクションなど）20px：画面の見出し 24px
+ */
 /** 押せる範囲の記号（1つ目＝A）。LINE公式アカウントの管理画面と同じ呼び方 */
 const tileLetter = (i: number) => String.fromCharCode(65 + i);
 /** 「テキスト」で送る文の長さの上限（LINE の決まり） */
@@ -508,11 +514,11 @@ export const RichMenuManager: React.FC = () => {
       <div className="bg-white p-6 rounded-2xl shadow border border-slate-200">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
+            <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
               <LayoutGrid size={20} className="text-teal-600" />
               リッチメニュー
             </h2>
-            <p className="text-sm text-slate-500 mt-1">
+            <p className="text-base text-slate-500 mt-1">
               公式LINEの下に出るメニューを作ります。「1 中身を作る」でメニュー1枚ごとの中身を作って保存し、「2 対象ごとのリッチメニュー構成」で、だれにどのタブで出すかを決めて LINE に反映します。
             </p>
           </div>
@@ -522,9 +528,9 @@ export const RichMenuManager: React.FC = () => {
       {/* ❶ 中身を作る: メニュー1枚の中身（タイル・レイアウト・色）は1か所で直す。同じ中身を使うメニューに自動で入る。ここは保存だけ（LINE は変わらない） */}
       <section id="rm-content-top" className="bg-white rounded-2xl shadow border border-teal-200 scroll-mt-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-teal-600 text-white px-6 py-3 rounded-t-2xl">
-          <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white text-teal-700 text-lg font-black">1</span>
-          <h3 className="text-lg font-bold">中身を作る</h3>
-          <span className="text-xs text-teal-50">メニュー1枚ごとに、ボタンの文言・行き先・色を直します。直した内容は、そのメニューを使っているところ全部に入ります</span>
+          <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white text-teal-700 text-xl font-black">1</span>
+          <h3 className="text-xl font-bold">中身を作る</h3>
+          <span className="text-sm text-teal-50">メニュー1枚ごとに、ボタンの名前・行き先・色を直します。直した内容は、そのメニューを使っているところ全部に入ります</span>
         </div>
         <div className="p-6">
         <div className="rounded-lg border border-slate-200 px-3 py-2">
@@ -537,7 +543,7 @@ export const RichMenuManager: React.FC = () => {
                   key={c.role}
                   onClick={() => switchRole(c.role)}
                   title={`使っているところ: ${[...new Set(used)].join('・')}`}
-                  className={`px-3 py-2 text-sm font-bold rounded-lg border transition ${active ? 'border-teal-600 bg-teal-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'}`}
+                  className={`px-3 py-2 text-base font-bold rounded-lg border transition ${active ? 'border-teal-600 bg-teal-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'}`}
                 >
                   {c.label}
                 </button>
@@ -549,7 +555,7 @@ export const RichMenuManager: React.FC = () => {
                 onClick={() => setNewName('')}
                 disabled={!!busy}
                 title="新しいメニューを作ります（まだ LINE には出ません）"
-                className="flex items-center justify-center w-10 py-2 text-lg font-black leading-none text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+                className="flex items-center justify-center w-10 py-2 text-xl font-black leading-none text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
                 aria-label="新しいメニューを作る"
               >
                 ＋
@@ -563,12 +569,12 @@ export const RichMenuManager: React.FC = () => {
                   onKeyDown={(e) => { if (e.key === 'Enter') createCustomMenu(newName); if (e.key === 'Escape') setNewName(null); }}
                   placeholder="新しいメニューの名前（例: 夏祭り）"
                   maxLength={20}
-                  className="w-56 text-sm border border-emerald-400 rounded-lg px-2 py-2"
+                  className="w-56 text-base border border-emerald-400 rounded-lg px-2 py-2"
                 />
-                <button onClick={() => createCustomMenu(newName)} disabled={!!busy || !newName.trim()} className="px-3 py-2 text-sm font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50">
+                <button onClick={() => createCustomMenu(newName)} disabled={!!busy || !newName.trim()} className="px-3 py-2 text-base font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50">
                   {busy === 'create' ? <Loader2 size={14} className="animate-spin" /> : '作る'}
                 </button>
-                <button onClick={() => setNewName(null)} disabled={!!busy} className="px-2 py-2 text-xs text-slate-500 hover:text-slate-800">
+                <button onClick={() => setNewName(null)} disabled={!!busy} className="px-2 py-2 text-sm text-slate-500 hover:text-slate-800">
                   やめる
                 </button>
               </span>
@@ -576,7 +582,7 @@ export const RichMenuManager: React.FC = () => {
           </div>
         </div>
 
-        <p className="text-xs text-slate-500 mt-2">
+        <p className="text-sm text-slate-500 mt-2">
           {current ? '保存済みの内容を編集しています。' : 'まだ保存していません（サンプルが入っています）。'}
           {dirty && <span className="text-amber-700 font-bold ml-1">未保存の変更があります</span>}
         </p>
@@ -587,11 +593,11 @@ export const RichMenuManager: React.FC = () => {
         <div className="grid gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] mt-5">
           {/* 左: プレビューと保存。広い画面では固定して、右の設定を下へ進めても見えたままにする。狭い画面では上に出す */}
           <div className="space-y-3 lg:sticky lg:top-4 lg:self-start">
-            <p className="text-sm font-bold text-slate-600">プレビュー</p>
+            <p className="text-base font-bold text-slate-600">プレビュー</p>
             <div className="w-2/3 mx-auto lg:w-full rounded-xl border border-slate-300 overflow-hidden bg-white">
               {/* トーク画面のつもりの余白（メニューが画面の下に付くことが分かるように） */}
               <div className="h-28 lg:h-44 bg-sky-200/70 px-4 py-4">
-                <span className="inline-block rounded-full bg-white px-3 py-1.5 text-xs text-slate-600">トーク画面</span>
+                <span className="inline-block rounded-full bg-white px-3 py-1.5 text-sm text-slate-600">トーク画面</span>
               </div>
               <div className="relative">
                 <canvas ref={canvasRef} className="block w-full" />
@@ -610,25 +616,25 @@ export const RichMenuManager: React.FC = () => {
                   </button>
                 ))}
                 {!savedLoaded && (
-                  <div className="absolute inset-0 flex items-center justify-center gap-2 bg-slate-50 text-sm text-slate-400">
+                  <div className="absolute inset-0 flex items-center justify-center gap-2 bg-slate-50 text-base text-slate-400">
                     <Loader2 size={16} className="animate-spin" /> 保存したメニューを読み込んでいます…
                   </div>
                 )}
               </div>
-              <div className="border-t border-slate-200 py-2 text-center text-xs text-slate-700">{def.chatBarText || 'メニュー'} ▾</div>
+              <div className="border-t border-slate-200 py-2 text-center text-sm text-slate-700">{def.chatBarText || 'メニュー'} ▾</div>
             </div>
-            <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-sm text-slate-600 cursor-pointer">
               <input type="checkbox" checked={showAreas} onChange={(e) => setShowAreas(e.target.checked)} />
               押せる範囲と記号（A・B…）を重ねて見せる
             </label>
 
             {/* ❶ では保存だけ。LINE に出すのは ❷ の手順A（直した直後に住民のメニューが変わらないように。2026-12-01） */}
             <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-3 py-3 space-y-2">
-              <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy || !!linkedSource} className="flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
+              <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy || !!linkedSource} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
                 {busy === 'save' ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} 保存する
               </button>
-              <p className="text-[11px] text-slate-600">保存しただけでは LINE のメニューは変わりません。LINE に出すのは、下の「2 対象ごとのリッチメニュー構成」の手順Aで行います。</p>
-              <p className="text-[11px] text-slate-600">
+              <p className="text-sm text-slate-600">保存しただけでは LINE のメニューは変わりません。LINE に出すのは、下の「2 対象ごとのリッチメニュー構成」の手順Aで行います。</p>
+              <p className="text-sm text-slate-600">
                 この中身を使っているところ:{' '}
                 {[contentRole, ...linkedRolesOf(contentRole)].map((r) => allRoles.find((x) => x.key === r)?.label).filter(Boolean).join('、')}
               </p>
@@ -638,19 +644,19 @@ export const RichMenuManager: React.FC = () => {
           {/* 右: 設定。中身の元が別にあるメニューは、ここでは中身を直せない（直せるのはタブ＝見せ方だけ） */}
           <div className="space-y-6 min-w-0">
             {linkedSource && (
-              <p className="text-xs font-bold text-teal-900 bg-teal-50 border border-teal-200 rounded-lg px-3 py-2">
+              <p className="text-sm font-bold text-teal-900 bg-teal-50 border border-teal-200 rounded-lg px-3 py-2">
                 いま選んでいるメニュー（{allRoles.find((r) => r.key === role)?.label}）の中身は「{contentPages.find((c) => c.role === linkedSource)?.label}」です。直すときは、上の「{contentPages.find((c) => c.role === linkedSource)?.label}」を押してください。
               </p>
             )}
 
             <fieldset disabled={!!linkedSource} className="min-w-0 border-0 p-0 m-0 space-y-4 disabled:opacity-60">
               <div className="grid gap-2 sm:grid-cols-[8rem_1fr] sm:items-center">
-                <span className="text-base text-slate-700">メニュー名</span>
-                <input value={def.name} onChange={(e) => update({ name: e.target.value })} aria-label="メニュー名（管理用）" className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2" />
+                <span className="text-xl text-slate-700">メニュー名</span>
+                <input value={def.name} onChange={(e) => update({ name: e.target.value })} aria-label="メニュー名（管理用）" className="w-full text-base border border-slate-300 rounded-lg px-3 py-2" />
               </div>
               <div className="grid gap-2 sm:grid-cols-[8rem_1fr] sm:items-center">
-                <span className="text-base text-slate-700">テンプレート</span>
-                <select value={def.template} onChange={(e) => setDef(defForTemplate(e.target.value as RichMenuDef['template'], def))} aria-label="テンプレート" className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2">
+                <span className="text-xl text-slate-700">テンプレート</span>
+                <select value={def.template} onChange={(e) => setDef(defForTemplate(e.target.value as RichMenuDef['template'], def))} aria-label="テンプレート" className="w-full text-base border border-slate-300 rounded-lg px-3 py-2">
                   {TEMPLATES.map((t) => (
                     <option key={t.key} value={t.key}>
                       {t.label}
@@ -659,7 +665,7 @@ export const RichMenuManager: React.FC = () => {
                 </select>
               </div>
               <div className="grid gap-2 sm:grid-cols-[8rem_1fr] sm:items-center">
-                <span className="text-base text-slate-700">配色</span>
+                <span className="text-xl text-slate-700">配色</span>
                 <select
                   value={COLOR_PRESETS.find((p) => p.colors === def.colors)?.key ?? 'custom'}
                   onChange={(e) => {
@@ -670,7 +676,7 @@ export const RichMenuManager: React.FC = () => {
                     }
                   }}
                   aria-label="配色"
-                  className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2"
+                  className="w-full text-base border border-slate-300 rounded-lg px-3 py-2"
                 >
                   {COLOR_PRESETS.map((p) => (
                     <option key={p.key} value={p.key}>
@@ -681,37 +687,37 @@ export const RichMenuManager: React.FC = () => {
                 </select>
               </div>
               <div className="grid gap-2 sm:grid-cols-[8rem_1fr] sm:items-center">
-                <span className="text-base text-slate-700">下のバーの文言</span>
+                <span className="text-xl text-slate-700">下のバーの文言</span>
                 <div>
-                  <input value={def.chatBarText} maxLength={14} onChange={(e) => update({ chatBarText: e.target.value })} aria-label="下のバーの文言" className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2" />
-                  <p className="text-right text-[11px] text-slate-500 mt-0.5 tabular-nums">{def.chatBarText.length}/14</p>
+                  <input value={def.chatBarText} maxLength={14} onChange={(e) => update({ chatBarText: e.target.value })} aria-label="下のバーの文言" className="w-full text-base border border-slate-300 rounded-lg px-3 py-2" />
+                  <p className="text-right text-sm text-slate-500 mt-0.5 tabular-nums">{def.chatBarText.length}/14</p>
                 </div>
               </div>
             </fieldset>
 
             {/* 画像: ふだんは上の内容から自動で作る。手持ちの画像に差し替えることもできる */}
             <div className="grid gap-2 sm:grid-cols-[8rem_1fr] sm:items-start">
-              <span className="text-base text-slate-700">画像</span>
+              <span className="text-xl text-slate-700">画像</span>
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-slate-700 border border-slate-400 rounded-lg cursor-pointer hover:bg-slate-50">
+                  <label className="inline-flex items-center gap-1.5 px-4 py-2 text-base font-bold text-slate-700 border border-slate-400 rounded-lg cursor-pointer hover:bg-slate-50">
                     <ImageIcon size={14} />
                     変更
                     <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => setCustomImage(e.target.files?.[0] ?? null)} />
                   </label>
-                  <span className="text-xs text-slate-500">
+                  <span className="text-sm text-slate-500">
                     いまは: {customImage ? '手持ちの画像' : savedImageUrl ? '保存した画像' : '設定から自動で作った画像'}（2500×1686）
                   </span>
                 </div>
                 {customImage ? (
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-sm text-slate-500">
                     {customImage.name}（{Math.round(customImage.size / 1024)}KB）を使います。「保存」で Storage に置かれ、以後はその画像が表示されます。{' '}
                     <button onClick={() => setCustomImage(null)} className="text-blue-600 hover:underline">
                       取り消す
                     </button>
                   </p>
                 ) : savedImageUrl ? (
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-sm text-slate-500">
                     保存した画像を表示しています。ボタンや色を直した内容を画像に反映するには{' '}
                     <button onClick={() => setUseSavedImage(false)} className="text-blue-600 hover:underline">
                       自動で作る画像に切り替える
@@ -719,14 +725,14 @@ export const RichMenuManager: React.FC = () => {
                     （次の「保存」で画像も置き換わります）。
                   </p>
                 ) : isUploadedImage(current) ? (
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-sm text-slate-500">
                     設定から自動で作った画像を表示しています。{' '}
                     <button onClick={() => setUseSavedImage(true)} className="text-blue-600 hover:underline">
                       保存した画像に戻す
                     </button>
                   </p>
                 ) : (
-                  <p className="text-[11px] text-slate-500">手持ちの画像（PNG・JPEG、1MB まで）に差し替えるときに押します。押せる範囲は、テンプレートのままです。</p>
+                  <p className="text-sm text-slate-500">手持ちの画像（PNG・JPEG、1MB まで）に差し替えるときに押します。押せる範囲は、テンプレートのままです。</p>
                 )}
               </div>
             </div>
@@ -734,7 +740,7 @@ export const RichMenuManager: React.FC = () => {
             {/* アクション: 押せる範囲ごと（A・B…）に、ボタンの見た目と、押したときの動き */}
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-base text-slate-700">アクション</span>
+                <span className="text-xl text-slate-700">アクション</span>
                 <div className="flex" role="group" aria-label="アクションの並べ方">
                   <button
                     type="button"
@@ -770,12 +776,12 @@ export const RichMenuManager: React.FC = () => {
                     >
                       <ChevronDown size={16} className={`shrink-0 text-blue-600 transition-transform ${open ? '' : '-rotate-90'}`} />
                       <span className="shrink-0 w-5 font-bold text-blue-700">{tileLetter(i)}</span>
-                      <span className="shrink-0 max-w-[40%] truncate text-sm text-slate-800">{t.label.replace(/\n/g, ' ') || '（文言なし）'}</span>
-                      {!open && <span className="ml-auto min-w-0 truncate text-xs text-slate-400">{summary}</span>}
+                      <span className="shrink-0 max-w-[40%] truncate text-base text-slate-800">{t.label.replace(/\n/g, ' ') || '（ボタン名なし）'}</span>
+                      {!open && <span className="ml-auto min-w-0 truncate text-sm text-slate-400">{summary}</span>}
                     </button>
                     {open && (
-                      <fieldset disabled={!!linkedSource} className="min-w-0 border-0 m-0 px-4 pb-4 pt-0 space-y-3 text-sm disabled:opacity-60">
-                        {/* ボタンの見た目（画像を自動で作るための設定。LINE の管理画面には無い欄） */}
+                      <fieldset disabled={!!linkedSource} className="min-w-0 border-0 m-0 px-4 pb-4 pt-0 space-y-3 text-base disabled:opacity-60">
+                        {/* ボタンの見た目（画像を自動で作るための設定。LINE の管理画面には無い欄。「ボタン名」はアイコンの下に出る文字（2026-12-01 に「文言」から呼び替え。すぐ上に「アイコン」の欄があるので「アイコン名」にはしなかった）） */}
                         <div className="grid gap-2 sm:grid-cols-[6rem_1fr] sm:items-start">
                           <span className="text-slate-600 sm:text-right sm:pt-2">アイコン</span>
                           <div className="flex flex-wrap gap-2">
@@ -794,14 +800,14 @@ export const RichMenuManager: React.FC = () => {
                               ))}
                             </select>
                             {!t.icon.startsWith(ICON_PREFIX) && (
-                              <input value={t.icon} onChange={(e) => updateTile(i, { icon: e.target.value })} aria-label="絵文字" className="w-16 text-center text-lg border border-slate-300 rounded-lg px-1 py-1" />
+                              <input value={t.icon} onChange={(e) => updateTile(i, { icon: e.target.value })} aria-label="絵文字" className="w-16 text-center text-xl border border-slate-300 rounded-lg px-1 py-1" />
                             )}
                           </div>
                         </div>
                         <div className="grid gap-2 sm:grid-cols-[6rem_1fr] sm:items-start">
-                          <span className="text-slate-600 sm:text-right sm:pt-2">文言</span>
+                          <span className="text-slate-600 sm:text-right sm:pt-2">ボタン名</span>
                           <div className="space-y-2">
-                            <input value={t.label} onChange={(e) => updateTile(i, { label: e.target.value })} placeholder="ボタンの文言（改行で2行）" aria-label={`${tileLetter(i)} の文言`} className="w-full border border-slate-300 rounded-lg px-3 py-2" />
+                            <input value={t.label} onChange={(e) => updateTile(i, { label: e.target.value })} placeholder="アイコンの下に出る名前（改行で2行）" aria-label={`${tileLetter(i)} のボタン名`} className="w-full border border-slate-300 rounded-lg px-3 py-2" />
                             {(def.template === 'promo' || def.template === 'promo_tall') && i === 0 && (
                               <>
                                 <input value={t.sub ?? ''} onChange={(e) => updateTile(i, { sub: e.target.value })} placeholder="説明（改行可）" aria-label="説明" className="w-full border border-slate-300 rounded-lg px-3 py-2" />
@@ -829,18 +835,18 @@ export const RichMenuManager: React.FC = () => {
                             </select>
                             {t.action.type === 'uri' && (
                               <>
-                                <p className="text-xs text-slate-500">押すと、このページを開きます。</p>
-                                <input value={t.action.uri} onChange={(e) => updateTile(i, { action: { type: 'uri', uri: e.target.value } })} placeholder="https://…" aria-label={`${tileLetter(i)} のリンク`} className="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-xs" />
+                                <p className="text-sm text-slate-500">押すと、このページを開きます。</p>
+                                <input value={t.action.uri} onChange={(e) => updateTile(i, { action: { type: 'uri', uri: e.target.value } })} placeholder="https://…" aria-label={`${tileLetter(i)} のリンク`} className="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-sm" />
                               </>
                             )}
                             {t.action.type === 'message' && (
                               <>
-                                <p className="text-xs text-slate-500">押すと、この文がトークに送られます。「バス」「お問い合わせ」のような決まった言葉を入れると、その返事が返ります（{MESSAGE_TEXT_MAX}文字以内）。</p>
+                                <p className="text-sm text-slate-500">押すと、この文がトークに送られます。「バス」「お問い合わせ」のような決まった言葉を入れると、その返事が返ります（{MESSAGE_TEXT_MAX}文字以内）。</p>
                                 <textarea value={t.action.text} maxLength={MESSAGE_TEXT_MAX} rows={3} onChange={(e) => updateTile(i, { action: { type: 'message', text: e.target.value } })} aria-label={`${tileLetter(i)} のテキスト`} className="w-full border border-slate-300 rounded-lg px-3 py-2" />
-                                <p className="text-right text-[11px] text-slate-500 tabular-nums">{t.action.text.length}/{MESSAGE_TEXT_MAX}</p>
+                                <p className="text-right text-sm text-slate-500 tabular-nums">{t.action.text.length}/{MESSAGE_TEXT_MAX}</p>
                               </>
                             )}
-                            {t.action.type === 'none' && <p className="text-xs text-slate-500">押しても何も起きません（見せるだけのボタン）。</p>}
+                            {t.action.type === 'none' && <p className="text-sm text-slate-500">押しても何も起きません（見せるだけのボタン）。</p>}
                           </div>
                         </div>
                       </fieldset>
@@ -857,9 +863,9 @@ export const RichMenuManager: React.FC = () => {
       {/* ❷ 対象ごとのリッチメニュー構成: 「誰に出るか」の段ごとに、どのメニューをどの順のタブで出すか。選んだメニューの タブの文言・LINE への反映・確かめる・出す相手 をここで行う */}
       <section className="bg-white rounded-2xl shadow border border-indigo-200">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-indigo-600 text-white px-6 py-3 rounded-t-2xl">
-          <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white text-indigo-700 text-lg font-black">2</span>
-          <h3 className="text-lg font-bold">対象ごとのリッチメニュー構成</h3>
-          <span className="text-xs text-indigo-50">出す相手ごとに、どのメニューを、どの順のタブで出すかを決めます。メニューを押すと、下でタブの文言・LINE への反映・紐づけができます</span>
+          <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white text-indigo-700 text-xl font-black">2</span>
+          <h3 className="text-xl font-bold">対象ごとのリッチメニュー構成</h3>
+          <span className="text-sm text-indigo-50">出す相手ごとに、どのメニューを、どの順のタブで出すかを決めます。メニューを押すと、下でタブの文言・LINE への反映・紐づけができます</span>
         </div>
         <div className="p-6">
         {/* 段ごとに、左に色付きの名札（だれに出すか）、右にメニューをタブの並び順で「→」でつないで出す（2026-12-01。
@@ -871,7 +877,7 @@ export const RichMenuManager: React.FC = () => {
             const members = allRoles.filter((r) => r.group === g.key).sort((a, b) => defaultTabsFor(a.key).position - defaultTabsFor(b.key).position);
             return (
               <div key={g.key} className={`flex flex-col sm:flex-row gap-x-4 gap-y-2 rounded-lg border px-3 py-3 ${activeGroup ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200'}`}>
-                <div className={`shrink-0 sm:w-36 flex items-center justify-center rounded-lg px-3 py-2 text-base font-bold ${tag.cls}`}>{tag.name}</div>
+                <div className={`shrink-0 sm:w-36 flex items-center justify-center rounded-lg px-3 py-2 text-lg font-bold ${tag.cls}`}>{tag.name}</div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1">
                     {members.map((r, i) => {
@@ -884,16 +890,16 @@ export const RichMenuManager: React.FC = () => {
                           <button
                             onClick={() => switchRole(r.key)}
                             title={`${r.label}。${r.hint}`}
-                            className={`flex items-center gap-2 px-3 py-2 text-sm font-bold rounded-lg border transition ${active ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'}`}
+                            className={`flex items-center gap-2 px-3 py-2 text-base font-bold rounded-lg border transition ${active ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'}`}
                           >
                             {contentPages.find((c) => c.role === (LINKED_SOURCE[r.key] ?? r.key))?.label ?? r.label}
-                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${active ? 'bg-white/90 text-indigo-800' : badge.cls}`}>{badge.label}</span>
+                            <span className={`text-sm font-bold px-1.5 py-0.5 rounded ${active ? 'bg-white/90 text-indigo-800' : badge.cls}`}>{badge.label}</span>
                           </button>
                         </React.Fragment>
                       );
                     })}
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-500">{tag.note}</p>
+                  <p className="mt-1 text-sm text-slate-500">{tag.note}</p>
                 </div>
               </div>
             );
@@ -902,15 +908,15 @@ export const RichMenuManager: React.FC = () => {
 
         {/* 選んだメニュー */}
         <div className="mt-5 rounded-xl border border-indigo-200 bg-indigo-50/30 px-4 py-4">
-          <p className="text-sm font-bold text-indigo-900">
+          <p className="text-base font-bold text-indigo-900">
             選んだメニュー: {ROLE_GROUPS.find((g) => g.key === allRoles.find((r) => r.key === role)?.group)?.label} › {allRoles.find((r) => r.key === role)?.label}
-            <span className="ml-2 text-[11px] font-normal text-slate-600">中身は「{contentPages.find((c) => c.role === contentRole)?.label}」（上の 1 で直します）</span>
+            <span className="ml-2 text-sm font-normal text-slate-600">中身は「{contentPages.find((c) => c.role === contentRole)?.label}」（上の 1 で直します）</span>
           </p>
-          <p className="text-[11px] text-slate-600 mt-1">{allRoles.find((r) => r.key === role)?.hint}</p>
+          <p className="text-sm text-slate-600 mt-1">{allRoles.find((r) => r.key === role)?.hint}</p>
           <div className="grid gap-4 lg:grid-cols-2 mt-3">
           <div className="space-y-3 min-w-0">
             {/* タブ */}
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs space-y-2">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm space-y-2">
               <label className="flex items-center gap-2 font-bold text-slate-600 cursor-pointer">
                 <input
                   type="checkbox"
@@ -955,7 +961,7 @@ export const RichMenuManager: React.FC = () => {
                     タブ切替は、同じ組のメニュー（2つか3つ）をそれぞれ LINE に反映し、どれにも同じ文言・同じ識別名を入れると動きます。押した人にだけ切り替わります。
                   </p>
                   <div className="col-span-full">
-                    <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy} className="flex items-center gap-1 text-xs text-slate-600 hover:text-slate-900 underline disabled:opacity-50" title="タブの文言を、この画面にだけ保存します。LINE のメニューは変わりません">
+                    <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy} className="flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900 underline disabled:opacity-50" title="タブの文言を、この画面にだけ保存します。LINE のメニューは変わりません">
                       {busy === 'save' ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} タブの文言を保存する（LINE は変わらない）
                     </button>
                   </div>
@@ -965,8 +971,8 @@ export const RichMenuManager: React.FC = () => {
 
             {/* ① 保存して LINE に反映。LINE のメニューは書き換えられないので、反映のたびに作り直す */}
             <div className={`rounded-lg border px-3 py-3 space-y-2 ${!lineId || lineOutdated ? 'border-amber-300 bg-amber-50' : 'border-emerald-200 bg-emerald-50/50'}`}>
-              <p className="text-xs font-bold text-slate-700">手順A　LINE に反映する</p>
-              <p className={`text-xs font-bold ${!lineId || lineOutdated ? 'text-amber-800' : 'text-emerald-700'}`}>
+              <p className="text-sm font-bold text-slate-700">手順A　LINE に反映する</p>
+              <p className={`text-sm font-bold ${!lineId || lineOutdated ? 'text-amber-800' : 'text-emerald-700'}`}>
                 {!lineId
                   ? '⚠ まだ LINE に登録していません'
                   : lineOutdated
@@ -974,31 +980,31 @@ export const RichMenuManager: React.FC = () => {
                     : '✓ LINE のメニューはこの内容と同じです'}
               </p>
               <div className="flex flex-wrap items-center gap-3">
-                <button onClick={() => registerToLine().catch(() => undefined)} disabled={!!busy} className="flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
+                <button onClick={() => registerToLine().catch(() => undefined)} disabled={!!busy} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
                   {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} LINE に反映する
                 </button>
               </div>
-              {lineId && <p className="text-[11px] text-slate-500">反映すると LINE 上のメニューは作り直され、個別に紐づけていた人の紐づけは外れます（手順Cでもう一度紐づけてください）。</p>}
+              {lineId && <p className="text-sm text-slate-500">反映すると LINE 上のメニューは作り直され、個別に紐づけていた人の紐づけは外れます（手順Cでもう一度紐づけてください）。</p>}
               {roleAlias && (
-                <p className={`text-[11px] ${roleAliasOk ? 'text-emerald-700' : 'text-amber-700'}`}>
+                <p className={`text-sm ${roleAliasOk ? 'text-emerald-700' : 'text-amber-700'}`}>
                   エイリアス <code className="font-mono">{roleAlias}</code>：
                   {roleAliasOk ? 'このメニューを指しています（GAS はこの名前で紐づけます）' : '未設定です。「保存して LINE に反映」すると付きます'}
                 </p>
               )}
-              {lineId && <p className="text-[11px] text-slate-400 font-mono">richMenuId: {lineId}{current?.alias_id ? ` ／ alias: ${current.alias_id}` : ''}</p>}
+              {lineId && <p className="text-sm text-slate-400 font-mono">richMenuId: {lineId}{current?.alias_id ? ` ／ alias: ${current.alias_id}` : ''}</p>}
             </div>
           </div>
           <div className="space-y-3 min-w-0">
             {/* ② 見え方を確かめる */}
             <div className="rounded-lg border border-slate-200 px-3 py-3 space-y-2">
-              <p className="text-xs font-bold text-slate-700">手順B　見え方を確かめる</p>
-              {lineOutdated && <p className="text-[11px] text-amber-700">いま反映すると、LINE にある古い内容が出ます。先に手順Aで反映してください。</p>}
+              <p className="text-sm font-bold text-slate-700">手順B　見え方を確かめる</p>
+              {lineOutdated && <p className="text-sm text-amber-700">いま反映すると、LINE にある古い内容が出ます。先に手順Aで反映してください。</p>}
             <div className="flex flex-wrap items-center gap-2">
               {/* 相手を選んで、その人にだけ反映（週次配信の「この人に送る」と同じ一覧） */}
               <select
                 value={recipient ? recipientId : ''}
                 onChange={(e) => changeRecipient(e.target.value)}
-                className="text-xs border border-slate-300 rounded-lg px-2 py-2 bg-white"
+                className="text-sm border border-slate-300 rounded-lg px-2 py-2 bg-white"
                 title="相手の登録・削除は、右の「相手を登録」か、マスタのタブで行います"
               >
                 <option value="">{recipients.length === 0 ? '反映する相手（未登録）' : '反映する相手を選ぶ'}</option>
@@ -1011,7 +1017,7 @@ export const RichMenuManager: React.FC = () => {
               <button
                 onClick={() => withLine('test', async () => { await richMenuApi('link_users', { richMenuId: lineId, userIds: [recipient!.line_user_id] }); showToast(`さんのLINEに反映しました。トーク画面を開き直して確認してください`); })}
                 disabled={!!busy || !lineId || !recipient}
-                className="flex items-center gap-1 px-3 py-2 text-xs font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+                className="flex items-center gap-1 px-3 py-2 text-sm font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
                 title="選んだ人にだけ紐づけます"
               >
                 {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : <UserCheck size={14} />} この人だけに反映
@@ -1019,7 +1025,7 @@ export const RichMenuManager: React.FC = () => {
               <button
                 onClick={() => withLine('untest', async () => { await richMenuApi('unlink_users', { userIds: [recipient!.line_user_id] }); showToast(`さんの紐づけを解除しました（既定に戻ります）`); })}
                 disabled={!!busy || !recipient}
-                className="px-3 py-2 text-xs text-slate-600 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 disabled:opacity-50"
+                className="px-3 py-2 text-sm text-slate-600 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 disabled:opacity-50"
               >
                 この人の反映を解除
               </button>
@@ -1027,7 +1033,7 @@ export const RichMenuManager: React.FC = () => {
               <button
                 onClick={() => withLine('admins', async () => { const r = await richMenuApi('link_admins', { richMenuId: lineId }); showToast(`管理者 ${r.line?.linked ?? ''} 人に反映しました`); })}
                 disabled={!!busy || !lineId}
-                className="flex items-center gap-1 px-3 py-2 text-xs font-bold text-white bg-teal-700 rounded-lg hover:bg-teal-800 disabled:opacity-50"
+                className="flex items-center gap-1 px-3 py-2 text-sm font-bold text-white bg-teal-700 rounded-lg hover:bg-teal-800 disabled:opacity-50"
                 title="管理者（DX委員など）にだけ紐づけます"
               >
                 {busy === 'admins' ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />} 管理者だけに反映
@@ -1035,7 +1041,7 @@ export const RichMenuManager: React.FC = () => {
               <button
                 onClick={() => withLine('unadmins', async () => { const r = await richMenuApi('unlink_admins'); showToast(`管理者 ${r.line?.linked ?? ''} 人の紐づけを解除しました（既定に戻ります）`); })}
                 disabled={!!busy}
-                className="px-3 py-2 text-xs text-slate-600 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 disabled:opacity-50"
+                className="px-3 py-2 text-sm text-slate-600 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 disabled:opacity-50"
               >
                 管理者の反映を解除
               </button>
@@ -1044,8 +1050,8 @@ export const RichMenuManager: React.FC = () => {
 
             {/* ③ 出す相手を決める */}
             <div className="rounded-lg border border-slate-200 px-3 py-3 space-y-2">
-              <p className="text-xs font-bold text-slate-700">手順C　出す相手を決める</p>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs space-y-2">
+              <p className="text-sm font-bold text-slate-700">手順C　出す相手を決める</p>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm space-y-2">
               <p className="font-bold text-slate-600 flex items-center gap-1">
                 <Users size={14} /> 特定の人にだけこのメニューを出す
               </p>
@@ -1062,7 +1068,7 @@ export const RichMenuManager: React.FC = () => {
                     await withLine('link', async () => { const r = await richMenuApi('link_users', { richMenuId: lineId, userIds: idList }); showToast(`${r.line?.linked ?? idList.length} 人に紐づけました`); });
                   }}
                   disabled={!!busy || !lineId || idList.length === 0}
-                  className="px-3 py-1.5 text-xs font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50"
+                  className="px-3 py-1.5 text-sm font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50"
                 >
                   このメニューに紐づける
                 </button>
@@ -1073,7 +1079,7 @@ export const RichMenuManager: React.FC = () => {
                     await withLine('unlink', async () => { await richMenuApi('unlink_users', { userIds: idList }); showToast('解除しました（既定に戻ります）'); });
                   }}
                   disabled={!!busy || idList.length === 0}
-                  className="px-3 py-1.5 text-xs text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 disabled:opacity-50"
+                  className="px-3 py-1.5 text-sm text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 disabled:opacity-50"
                 >
                   紐づけを解除（既定に戻す）
                 </button>
@@ -1089,12 +1095,12 @@ export const RichMenuManager: React.FC = () => {
                       await withLine('default', async () => { await richMenuApi('set_default', { richMenuId: lineId }); showToast('全員の既定メニューにしました'); });
                     }}
                     disabled={!!busy || !lineId}
-                    className="flex items-center gap-1 px-3 py-2 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
+                    className="flex items-center gap-1 px-3 py-2 text-sm font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
                   >
                     {busy === 'default' ? <Loader2 size={14} className="animate-spin" /> : <Star size={14} />} 全員の既定にする
                   </button>
                 ) : (
-                  <span className="text-[11px] text-slate-600">
+                  <span className="text-sm text-slate-600">
                     {role === 'normal_2'
                       ? '2枚目は「全員の既定」にしません。1枚目「ホーム」を既定にすると、タブで切り替えて見られます。'
                       : role === 'bosai'
@@ -1113,7 +1119,7 @@ export const RichMenuManager: React.FC = () => {
       </section>
 
       {/* LINE 側の一覧 */}
-      <div className="bg-white p-5 rounded-2xl shadow border border-slate-200 text-xs">
+      <div className="bg-white p-5 rounded-2xl shadow border border-slate-200 text-sm">
         {defaultManagedElsewhere && (
           <p className="mb-2 text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
             いまの全員の既定は、LINE公式アカウントの管理画面（GUI）で作ったメニューです。API からは読めません。ここで「全員の既定にする」を押すと、そちらより優先して表示されます。

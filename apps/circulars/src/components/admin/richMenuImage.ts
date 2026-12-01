@@ -211,8 +211,14 @@ export function linkedDefFrom(src: RichMenuDef, role: MenuRole, prev: RichMenuDe
 /** LINE に出る内容の署名（役割・registeredSig・imageSource は含めない）。登録済みの内容と比べるのに使う */
 export function menuSignature(d: RichMenuDef): string {
   const { role: _role, registeredSig: _sig, imageSource: _src, ...rest } = d;
-  return JSON.stringify(rest);
+  return JSON.stringify(rest) + `#draw${DRAW_VERSION}`;
 }
+/**
+ * 画像の描き方の版。描き方（renderRichMenu）を変えて、LINE に登録済みの画像が古くなるときに 1 つ増やす。
+ * 増やすと、前に登録したメニューが管理画面で「LINE は古い」と出るので、反映し直す目印になる。
+ *   2 … タブを「切り替えられる側＝枠のあるボタン＋▶、いま見ている側＝下線」に（2026-12-01）
+ */
+const DRAW_VERSION = 2;
 
 export interface Area {
   bounds: { x: number; y: number; width: number; height: number };
@@ -607,39 +613,58 @@ export function renderRichMenu(def: RichMenuDef): HTMLCanvasElement {
   ctx.fillRect(0, 0, RM_W, RM_H);
   ctx.textBaseline = 'middle';
 
-  // タブ帯
+  // タブ帯（2026-12-01 に描き方を変えた。それまでは「いま見ているタブ＝明るい色、切り替えられるタブ＝濃い色」で、
+  // 押せる側が地の色に溶けて、ボタンに見えなかった）
+  //   切り替えられるタブ … 下のボタンと同じ「枠のある明るい形」に ▶ を付ける（押せる所だと形で伝える）
+  //   いま見ているタブ   … 文字と、その下の太い線だけ（押す所ではない）
+  // 帯の地は、下のメニューの地（col.bg）のまま塗らない。別の色で塗ると、帯とメニューの境目に細い線が見えた
   if (def.tabs) {
     // タブは2つか3つ。帯を等分する
     const tabW = RM_W / def.tabs.labels.length;
+    const padX = 36; // ボタンの左右の余白
+    const padY = 30; // ボタンの上下の余白
+    const triW = 44; // ▶ の幅
+    const gap = 26; // 文字と ▶ の間
     // どのタブも同じ文字サイズにする（長い方に合わせる）。別々に縮めると「利用登録」と「通常メニュー」で大きさが揃わない（2026-11-01）
-    const tabFontPx = Math.min(...def.tabs.labels.map((label) => fitFont(ctx, label, tabW - 120, 96, 56)));
+    const textMaxW = tabW - padX * 2 - 80 - gap - triW;
+    const tabFontPx = Math.min(...def.tabs.labels.map((label) => fitFont(ctx, label, textMaxW, 96, 52)));
+    const midY = TAB_H / 2;
     def.tabs.labels.forEach((label, i) => {
       const on = i === def.tabs!.position;
-      ctx.fillStyle = on ? col.tabOn : col.tabOff;
-      if (on) {
-        // 選んでいるタブは上の角だけ丸め、下は帯の下端でそろえる。
-        // 帯より下にはみ出させると、背景の色が違うメニューで出っ張って見えた（2026-12-01）
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(i * tabW, 0, tabW, TAB_H);
-        ctx.clip();
-        roundRect(ctx, i * tabW, 0, tabW, TAB_H + 80, 40);
-        ctx.fill();
-        // 画像の端に接する角は丸めない（左端のタブの左上・右端のタブの右上）。
-        // 丸めると、角の外に下地の濃い色が三角に見えた（2026-12-01）。となりのタブとの間の角だけ丸く残す
-        if (i === 0) ctx.fillRect(0, 0, 40, 40);
-        if (i === def.tabs!.labels.length - 1) ctx.fillRect((i + 1) * tabW - 40, 0, 40, 40);
-        ctx.restore();
-      } else {
-        ctx.fillRect(i * tabW, 0, tabW, TAB_H);
-      }
-      ctx.fillStyle = on ? col.tabOnText : col.tabOffText;
+      const cx = i * tabW + tabW / 2;
       ctx.font = `bold ${tabFontPx}px ${FONT}`;
-      ctx.textAlign = 'center';
-      ctx.fillText(label, i * tabW + tabW / 2, TAB_H / 2);
+      const tw = ctx.measureText(label).width;
+      if (on) {
+        ctx.fillStyle = col.tabOffText;
+        ctx.textAlign = 'center';
+        ctx.fillText(label, cx, midY - 10);
+        const lineW = tw + 60;
+        roundRect(ctx, cx - lineW / 2, midY - 10 + tabFontPx / 2 + 24, lineW, 14, 7);
+        ctx.fill();
+      } else {
+        roundRect(ctx, i * tabW + padX, padY, tabW - padX * 2, TAB_H - padY * 2, 28);
+        ctx.fillStyle = col.tile;
+        ctx.fill();
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = col.tileBorder;
+        ctx.stroke();
+        // 文字と ▶ をひとまとまりにして、ボタンのまん中に置く。▶ は字の形に頼らず図形で描く（書体によって出ないことがあるため）
+        const x0 = cx - (tw + gap + triW) / 2;
+        ctx.fillStyle = col.text;
+        ctx.textAlign = 'left';
+        ctx.fillText(label, x0, midY);
+        const tx = x0 + tw + gap;
+        const th = tabFontPx * 0.62;
+        ctx.beginPath();
+        ctx.moveTo(tx, midY - th / 2);
+        ctx.lineTo(tx + triW, midY);
+        ctx.lineTo(tx, midY + th / 2);
+        ctx.closePath();
+        ctx.fill();
+      }
     });
+    ctx.textAlign = 'center';
   }
-
   // タイル
   tileRects(def).forEach((r, i) => {
     const t = def.tiles[i];
