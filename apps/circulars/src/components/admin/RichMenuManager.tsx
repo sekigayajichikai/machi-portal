@@ -1085,9 +1085,27 @@ export const RichMenuManager: React.FC = () => {
           {/* LINE に出る見た目（タブ付き）。❶ のプレビューは中身だけなので、タブはここで確かめる */}
           <div className="mt-3 max-w-xs">
             <p className="text-sm font-bold text-slate-600">LINE に出る見た目{def.tabs ? '（タブ付き）' : '（タブなし）'}</p>
-            <div className="mt-1 rounded-lg border border-slate-300 overflow-hidden bg-white">
+            <div className="relative mt-1 rounded-lg border border-slate-300 overflow-hidden bg-white">
               <canvas ref={lineCanvasRef} className="block w-full" />
+              {/* タブを押すと、LINE と同じように、同じ組のそのメニューに切り替わる（画面の中だけ。LINE は変わらない） */}
+              {def.tabs && currentGroup !== 'reserved' && def.tabs.labels.map((label, i) => {
+                const target = allRoles.find((r) => r.group === currentGroup && defaultTabsFor(r.key).position === i);
+                if (!target) return null;
+                const n = def.tabs!.labels.length;
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => switchRole(target.key)}
+                    title={`タブ「${label}」に切り替える`}
+                    aria-label={`タブ「${label}」に切り替える`}
+                    className={`absolute top-0 ${def.tabs!.position === i ? 'cursor-default' : 'cursor-pointer hover:bg-white/25'}`}
+                    style={{ left: `${(i / n) * 100}%`, width: `${100 / n}%`, height: '15%' }}
+                  />
+                );
+              })}
             </div>
+            {def.tabs && currentGroup !== 'reserved' && <p className="mt-1 text-sm text-slate-500">上のタブを押すと、LINE と同じように切り替わります（この画面の中だけ。LINE は変わりません）。</p>}
           </div>
           <div className="grid gap-4 lg:grid-cols-2 mt-3">
           <div className="space-y-3 min-w-0">
