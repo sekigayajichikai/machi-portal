@@ -52,6 +52,7 @@ import {
   RM_H,
 } from './richMenuImage';
 import { ICON_PREFIX, LINE_ICONS } from './richMenuIcons';
+import { TestRecipientsButton } from './TestRecipients';
 
 const COLOR_PRESETS: Array<{ key: string; label: string; colors: RichMenuDef['colors'] }> = [
   { key: 'teal', label: '青緑（いまのメニュー）', colors: DEFAULT_COLORS },
@@ -63,7 +64,7 @@ const COLOR_PRESETS: Array<{ key: string; label: string; colors: RichMenuDef['co
  * ❷ の段の名札（だれに出すか）と、その下の一言。色は段ごとに変える（白黒でも名前で分かる）
  */
 const GROUP_TAGS: Record<string, { name: string; cls: string; note: string }> = {
-  registered: { name: '登録済みの人', cls: 'bg-emerald-100 text-emerald-900', note: '1枚目「通常」を全員の既定にする' },
+  registered: { name: '登録済みの人', cls: 'bg-emerald-100 text-emerald-900', note: '1枚目「ホーム」を全員の既定にする' },
   unregistered: { name: '未登録の人', cls: 'bg-amber-100 text-amber-900', note: '名簿GASが毎日、未登録の人にだけ紐づける（全員の既定にはしない）' },
   admin: { name: '管理者', cls: 'bg-indigo-100 text-indigo-900', note: '住民に説明するときに使う。1枚目を「管理者だけに反映」で紐づける' },
   reserved: { name: '予約', cls: 'bg-slate-200 text-slate-800', note: 'まだだれにも出していない。出す時期が来たら、LINE に反映して手順Cで対象の人に紐づける' },
@@ -110,7 +111,7 @@ export const RichMenuManager: React.FC = () => {
   const [userIds, setUserIds] = useState('');
   /**
    * 「この人だけに反映」の相手（2026-12-01）。週次配信の「この人に送る」と同じ一覧（line_test_recipients）から選ぶ。
-   * 登録・削除は週次配信の「送る相手の登録」。最後に選んだ人は週次配信と同じ場所に覚える（どちらの画面でも同じ人が選ばれている）。
+   * 登録・削除は「相手を登録」（TestRecipients.tsx。マスタのタブにも同じ欄）。最後に選んだ人は週次配信と同じ場所に覚える（どちらの画面でも同じ人が選ばれている）。
    * メニューを紐づけられるのは個人だけなので、グループ（C…）・複数人トーク（R…）は一覧に出さない
    */
   const [recipients, setRecipients] = useState<LineTestRecipient[]>([]);
@@ -130,10 +131,12 @@ export const RichMenuManager: React.FC = () => {
     }
   };
   const recipient = recipients.find((r) => r.id === recipientId) ?? null;
-  useEffect(() => {
+  const loadRecipients = () =>
     listLineTestRecipients()
       .then((rows) => setRecipients(rows.filter((r) => /^U[0-9a-f]{32}$/.test(r.line_user_id))))
       .catch(() => undefined);
+  useEffect(() => {
+    loadRecipients();
   }, []);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -363,7 +366,7 @@ export const RichMenuManager: React.FC = () => {
     try {
       await syncLinked(srcRole, srcDef, register);
     } catch (e: any) {
-      showError(`同じ中身を使うメニューへの連結に失敗しました（${e?.message ?? '原因不明'}）。「② 見せ方」の段で、そのメニューを開いて反映し直してください`);
+      showError(`同じ中身を使うメニューへの連結に失敗しました（${e?.message ?? '原因不明'}）。「2 対象ごとのリッチメニュー構成」で、そのメニューを開いて反映し直してください`);
     }
   };
 
@@ -492,7 +495,7 @@ export const RichMenuManager: React.FC = () => {
               リッチメニュー
             </h2>
             <p className="text-sm text-slate-500 mt-1">
-              公式LINEの下に出るメニューを作ります。「1 中身を作る」でメニュー1枚ごとの中身を作って保存し、「2 見せ方を決める」で、だれにどのタブで出すかを決めて LINE に反映します。
+              公式LINEの下に出るメニューを作ります。「1 中身を作る」でメニュー1枚ごとの中身を作って保存し、「2 対象ごとのリッチメニュー構成」で、だれにどのタブで出すかを決めて LINE に反映します。
             </p>
           </div>
         </div>
@@ -726,7 +729,7 @@ export const RichMenuManager: React.FC = () => {
               <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy || !!linkedSource} className="flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
                 {busy === 'save' ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} 保存する
               </button>
-              <p className="text-[11px] text-slate-600">保存しただけでは LINE のメニューは変わりません。LINE に出すのは、下の「2 見せ方を決める」の手順Aで行います。</p>
+              <p className="text-[11px] text-slate-600">保存しただけでは LINE のメニューは変わりません。LINE に出すのは、下の「2 対象ごとのリッチメニュー構成」の手順Aで行います。</p>
               <p className="text-[11px] text-slate-600">
                 この中身を使っているところ:{' '}
                 {[contentRole, ...linkedRolesOf(contentRole)].map((r) => allRoles.find((x) => x.key === r)?.label).filter(Boolean).join('、')}
@@ -737,12 +740,12 @@ export const RichMenuManager: React.FC = () => {
         </div>
       </section>
 
-      {/* ❷ 見せ方を決める: 「誰に出るか」の段ごとに、どのメニューをどの順のタブで出すか。選んだメニューの タブの文言・LINE への反映・確かめる・出す相手 をここで行う */}
+      {/* ❷ 対象ごとのリッチメニュー構成: 「誰に出るか」の段ごとに、どのメニューをどの順のタブで出すか。選んだメニューの タブの文言・LINE への反映・確かめる・出す相手 をここで行う */}
       <section className="bg-white rounded-2xl shadow border border-indigo-200 overflow-hidden">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-indigo-600 text-white px-6 py-3">
           <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white text-indigo-700 text-lg font-black">2</span>
-          <h3 className="text-lg font-bold">見せ方を決める</h3>
-          <span className="text-xs text-indigo-50">だれに、どのメニューを、どの順のタブで出すか。メニューを押すと、下でタブの文言・LINE への反映・紐づけができます</span>
+          <h3 className="text-lg font-bold">対象ごとのリッチメニュー構成</h3>
+          <span className="text-xs text-indigo-50">出す相手ごとに、どのメニューを、どの順のタブで出すかを決めます。メニューを押すと、下でタブの文言・LINE への反映・紐づけができます</span>
         </div>
         <div className="p-6">
         {/* 段ごとに、左に色付きの名札（だれに出すか）、右にメニューをタブの並び順で「→」でつないで出す（2026-12-01。
@@ -837,6 +840,11 @@ export const RichMenuManager: React.FC = () => {
                   <p className="col-span-full text-slate-500">
                     タブ切替は、同じ組のメニュー（2つか3つ）をそれぞれ LINE に反映し、どれにも同じ文言・同じ識別名を入れると動きます。押した人にだけ切り替わります。
                   </p>
+                  <div className="col-span-full">
+                    <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy} className="flex items-center gap-1 text-xs text-slate-600 hover:text-slate-900 underline disabled:opacity-50" title="タブの文言を、この画面にだけ保存します。LINE のメニューは変わりません">
+                      {busy === 'save' ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} タブの文言を保存する（LINE は変わらない）
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -877,7 +885,7 @@ export const RichMenuManager: React.FC = () => {
                 value={recipient ? recipientId : ''}
                 onChange={(e) => changeRecipient(e.target.value)}
                 className="text-xs border border-slate-300 rounded-lg px-2 py-2 bg-white"
-                title="相手の登録・削除は、週次配信の「送る相手の登録」で行います"
+                title="相手の登録・削除は、右の「相手を登録」か、マスタのタブで行います"
               >
                 <option value="">{recipients.length === 0 ? '反映する相手（未登録）' : '反映する相手を選ぶ'}</option>
                 {recipients.map((r) => (
@@ -901,6 +909,7 @@ export const RichMenuManager: React.FC = () => {
               >
                 この人の反映を解除
               </button>
+              <TestRecipientsButton onChanged={loadRecipients} />
               <button
                 onClick={() => withLine('admins', async () => { const r = await richMenuApi('link_admins', { richMenuId: lineId }); showToast(`管理者 ${r.line?.linked ?? ''} 人に反映しました`); })}
                 disabled={!!busy || !lineId}
@@ -973,7 +982,7 @@ export const RichMenuManager: React.FC = () => {
                 ) : (
                   <span className="text-[11px] text-slate-600">
                     {role === 'normal_2'
-                      ? '2枚目は「全員の既定」にしません。1枚目「通常」を既定にすると、タブで切り替えて見られます。'
+                      ? '2枚目は「全員の既定」にしません。1枚目「ホーム」を既定にすると、タブで切り替えて見られます。'
                       : role === 'bosai'
                         ? '班長・地区長にだけ出すメニューです。「全員の既定」にはせず、上の欄にIDを貼って個別に紐づけます。'
                         : allRoles.find((r) => r.key === role)?.group === 'admin'
