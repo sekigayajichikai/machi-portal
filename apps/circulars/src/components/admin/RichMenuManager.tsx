@@ -25,6 +25,8 @@ import {
   type RichMenuDef,
   type Tile,
   type MenuRole,
+  MENU_ROLES,
+  upgradeTabs,
   ROLES,
   ROLE_GROUPS,
   ROLE_ALIASES,
@@ -62,7 +64,7 @@ function defForTemplate(template: RichMenuDef['template'], base?: RichMenuDef): 
 /** 保存行の役割（definition.role。無い旧データは名前から推定） */
 function roleOf(m: SavedRichMenu): MenuRole | null {
   const r = (m.definition as RichMenuDef | null)?.role;
-  if (r === 'normal' || r === 'normal_2' || r === 'promo' || r === 'normal_pre' || r === 'bosai') return r;
+  if (r && MENU_ROLES.includes(r)) return r;
   if (/登録促進/.test(m.name)) return 'promo';
   if (/登録前/.test(m.name)) return 'normal_pre';
   if (/2枚目/.test(m.name)) return 'normal_2';
@@ -188,14 +190,19 @@ export const RichMenuManager: React.FC = () => {
   /** タブ（役割）を開く: 保存行があればそれ、無ければサンプル */
   const openRole = (r: MenuRole, rows: SavedRichMenu[] = saved) => {
     const row = rows.find((m) => roleOf(m) === r) ?? null;
-    const d: RichMenuDef = row ? { ...(row.definition as RichMenuDef), role: r } : SAMPLE_DEFS[r];
+    // 組のタブの数が変わっていたら（未登録の人向けが2 → 3タブ）、保存済みのタブをいまの形にそろえる。
+    // そろえた分は「未保存の変更」として出るので、保存して LINE に反映し直すと3タブになる
+    const savedDef = row ? (row.definition as RichMenuDef) : null;
+    const d: RichMenuDef = savedDef ? { ...savedDef, role: r, tabs: upgradeTabs(r, savedDef.tabs ?? null) } : SAMPLE_DEFS[r];
+    const tabsUpgraded = !!savedDef && d.tabs !== (savedDef.tabs ?? null);
     setRole(r);
     setCurrent(row);
     setDef(d);
-    setBaseline(JSON.stringify(d));
+    setBaseline(JSON.stringify(savedDef ? { ...savedDef, role: r } : d));
     setCustomImage(null);
-    // 手でアップロードした画像だけ Storage のものを表示・使用する（自動生成は作り直す）
-    setUseSavedImage(isUploadedImage(row));
+    // 手でアップロードした画像だけ Storage のものを表示・使用する（自動生成は作り直す）。
+    // タブをそろえ直したときは帯が変わるので、保存した画像は使わない
+    setUseSavedImage(isUploadedImage(row) && !tabsUpgraded);
   };
   const dirty = JSON.stringify(def) !== baseline || !!customImage;
   const switchRole = async (r: MenuRole) => {
@@ -430,20 +437,20 @@ export const RichMenuManager: React.FC = () => {
                   checked={!!def.tabs}
                   onChange={(e) => updateTabs(e.target.checked ? defaultTabsFor(role) : null)}
                 />
-                上にタブを付ける（2つのメニューを切り替える）
+                上にタブを付ける（2つか3つのメニューを切り替える）
               </label>
               {tabPreview && (
-                <div className="grid grid-cols-2 gap-2">
-                  {[0, 1].map((i) => (
+                <div className={`grid gap-2 ${tabPreview.labels.length >= 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                  {tabPreview.labels.map((_, i) => (
                     <div key={i} className={`rounded border px-2 py-1.5 ${tabPreview.position === i ? 'border-teal-400 bg-white' : 'border-slate-200'}`}>
                       <label className="flex items-center gap-1 text-slate-600">
-                        <input type="radio" name="tabpos" checked={tabPreview.position === i} onChange={() => updateTabs({ ...tabPreview, position: i as 0 | 1 })} />
+                        <input type="radio" name="tabpos" checked={tabPreview.position === i} onChange={() => updateTabs({ ...tabPreview, position: i })} />
                         このメニューはタブ{i + 1}
                       </label>
                       <input
                         value={tabPreview.labels[i]}
                         onChange={(e) => {
-                          const labels = [...tabPreview.labels] as [string, string];
+                          const labels = [...tabPreview.labels];
                           labels[i] = e.target.value;
                           updateTabs({ ...tabPreview, labels });
                         }}
@@ -453,18 +460,18 @@ export const RichMenuManager: React.FC = () => {
                       <input
                         value={tabPreview.aliases[i]}
                         onChange={(e) => {
-                          const aliases = [...tabPreview.aliases] as [string, string];
+                          const aliases = [...tabPreview.aliases];
                           aliases[i] = e.target.value.replace(/[^a-z0-9_-]/g, '');
                           updateTabs({ ...tabPreview, aliases });
                         }}
                         placeholder="メニューの識別名（半角英数）"
                         className="mt-1 w-full border border-slate-300 rounded px-1.5 py-1 font-mono"
-                        title="切替先のメニューの別名。もう一方のメニューでも同じIDを使う"
+                        title="切替先のメニューの別名。同じ組のほかのメニューでも同じIDを使う"
                       />
                     </div>
                   ))}
-                  <p className="col-span-2 text-slate-500">
-                    タブ切替は「通常」「防災訓練」の2つのメニューをそれぞれ登録し、同じメニューの識別名を使うと動きます。押した人にだけ切り替わります。
+                  <p className="col-span-full text-slate-500">
+                    タブ切替は、同じ組のメニュー（2つか3つ）をそれぞれ LINE に反映し、どれにも同じ文言・同じ識別名を入れると動きます。押した人にだけ切り替わります。
                   </p>
                 </div>
               )}

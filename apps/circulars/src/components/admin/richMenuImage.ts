@@ -4,9 +4,9 @@
  * テンプレート:
  *   grid3x2 … 3列×2行の6タイル（いまの公式LINEのメニューと同じ）
  *   promo   … 大きな1枠（左2列ぶん）＋小さな2枠（登録促進メニュー用）
- * タブ … 上部15%に2つのタブ。押すと別のメニュー（エイリアス）に切り替わる（richmenuswitch）
- *   ペアは3組（TAB_PAIRS）: いつもの／問い合わせ（全員の通常メニュー）、利用登録／通常メニュー（登録前）（未登録の人向け）、
- *   地区長・班長向け／防災訓練（後回し）
+ * タブ … 上部15%に2つか3つのタブ。押すと別のメニュー（エイリアス）に切り替わる（richmenuswitch）
+ *   組は3つ（TAB_PAIRS）: いつもの／問い合わせ（全員の通常メニュー）、
+ *   利用登録／通常メニュー／問い合わせ（未登録の人向け。3タブ。2026-12-01）、地区長・班長向け／防災訓練（後回し）
  *
  * 仕様: docs/リッチメニュー.md
  */
@@ -27,15 +27,17 @@ export interface Tile {
 }
 
 export interface TabsDef {
-  /** このメニューが何番目のタブか（0 or 1） */
-  position: 0 | 1;
-  labels: [string, string];
+  /** このメニューが何番目のタブか（0 始まり） */
+  position: number;
+  /** タブの文言（2つか3つ。aliases と同じ数） */
+  labels: string[];
   /** 各タブが切り替える先のエイリアスID（自分のタブは自分のエイリアス） */
-  aliases: [string, string];
+  aliases: string[];
 }
 
 /** メニューの役割（管理画面のタブ。役割ごとに保存メニューは1つ） */
-export type MenuRole = 'normal' | 'normal_2' | 'promo' | 'normal_pre' | 'bosai';
+export type MenuRole = 'normal' | 'normal_2' | 'promo' | 'normal_pre' | 'inquiry_pre' | 'bosai';
+export const MENU_ROLES: MenuRole[] = ['normal', 'normal_2', 'promo', 'normal_pre', 'inquiry_pre', 'bosai'];
 /** 管理画面での段分け: 誰に出るメニューか（2026-11-01。役割名だけでは対象者が読めなかったため） */
 export type RoleGroup = 'registered' | 'unregistered';
 export const ROLE_GROUPS: Array<{ key: RoleGroup; label: string; note: string }> = [
@@ -46,36 +48,50 @@ export const ROLES: Array<{ key: MenuRole; group: RoleGroup; label: string; hint
   { key: 'normal', group: 'registered', label: '通常（1枚目）', hint: '全員の既定。上のタブで2枚目「問い合わせ」に切り替えられる' },
   { key: 'normal_2', group: 'registered', label: '問い合わせ（2枚目）', hint: '全員向けの2枚目（マイページ・お問い合わせ）。「通常」とタブで切り替え' },
   { key: 'bosai', group: 'registered', label: '防災訓練タブ（班長・地区長）', hint: '地区長・班長にだけ出す2枚目（後回し。エイリアス menu-leader / menu-bosai を登録するまで名簿GASは何もしない）' },
-  { key: 'promo', group: 'unregistered', label: '登録のお願い（1枚目）', hint: '未登録の人にだけ紐づけて出す（名簿GASが毎晩同期）。上のタブで2枚目「通常（登録前）」に切り替えられる' },
+  { key: 'promo', group: 'unregistered', label: '登録のお願い（1枚目）', hint: '未登録の人にだけ紐づけて出す（名簿GASが毎晩同期）。上のタブで2枚目「通常（登録前）」・3枚目「問い合わせ（登録前）」に切り替えられる' },
   { key: 'normal_pre', group: 'unregistered', label: '通常（登録前・2枚目）', hint: '登録のお願いの2枚目。未登録の人がタブで切り替えて見る。中身は登録済み向けの「通常」と同じにする' },
+  { key: 'inquiry_pre', group: 'unregistered', label: '問い合わせ（登録前・3枚目）', hint: '登録のお願いの3枚目。未登録の人がタブで切り替えて問い合わせる。タブが3つなので、登録済み向けの「問い合わせ」とは別に作る' },
 ];
 
 /**
- * タブのペア（2つのメニューがお互いに切り替わる）。
- * ラベルとエイリアスはペアの両方で同じにし、「何枚目か（position）」だけ変える。
+ * タブの組（2つか3つのメニューがお互いに切り替わる）。
+ * ラベルとエイリアスは組の全部で同じにし、「何枚目か（position）」だけ変える。
  * エイリアス名は名簿スプレッドシートの GAS（Jichikai_Line の gas/RichMenuSync.js の RICHMENU_ALIASES）と合わせること。
  */
-export const TAB_PAIRS: Record<'normal' | 'bosai' | 'touroku', { labels: [string, string]; aliases: [string, string] }> = {
+export const TAB_PAIRS: Record<'normal' | 'bosai' | 'touroku', { labels: string[]; aliases: string[] }> = {
   /** いつもの ⇄ 問い合わせ（全員の通常メニュー。1枚目を「全員の既定にする」） */
   normal: { labels: ['いつもの', '問い合わせ'], aliases: ['menu-normal', 'menu-normal-2'] },
   /** 地区長・班長向け ⇄ 防災訓練（地区長・班長に紐づける。後回し） */
   bosai: { labels: ['いつもの', '防災訓練'], aliases: ['menu-leader', 'menu-bosai'] },
-  /** 利用登録 ⇄ 通常メニュー（登録前）（未登録の人に紐づける） */
-  touroku: { labels: ['利用登録', '通常メニュー'], aliases: ['menu-touroku', 'menu-normal-pre'] },
+  /** 利用登録 ⇄ 通常メニュー（登録前） ⇄ 問い合わせ（登録前）（未登録の人に紐づける。2026-12-01 に3タブへ） */
+  touroku: { labels: ['利用登録', '通常メニュー', '問い合わせ'], aliases: ['menu-touroku', 'menu-normal-pre', 'menu-toiawase-pre'] },
 };
 
-/** ペアから TabsDef を作る（配列は毎回コピーして、定義どうしで共有しない） */
-function tabsOf(pair: { labels: [string, string]; aliases: [string, string] }, position: 0 | 1): TabsDef {
-  return { position, labels: [pair.labels[0], pair.labels[1]], aliases: [pair.aliases[0], pair.aliases[1]] };
+/** 組から TabsDef を作る（配列は毎回コピーして、定義どうしで共有しない） */
+function tabsOf(pair: { labels: string[]; aliases: string[] }, position: number): TabsDef {
+  return { position, labels: [...pair.labels], aliases: [...pair.aliases] };
 }
 
-/** 役割ごとの、「上にタブを付ける」をオンにしたときの既定（どのペアの何枚目か） */
+/**
+ * 保存済みのタブ定義を、いまの組の形にそろえる。
+ * 組のタブの数が増えたとき（未登録の人向けが2タブ → 3タブ）、古い2タブの定義のままだと3枚目へ行けないので、
+ * 数が違うときだけ既定の文言・エイリアスに置き換える（何枚目かは役割で決まる）。数が同じなら手で直した文言を残す
+ */
+export function upgradeTabs(role: MenuRole, tabs: TabsDef | null): TabsDef | null {
+  if (!tabs) return null;
+  const want = defaultTabsFor(role);
+  return tabs.labels.length === want.labels.length && tabs.aliases.length === want.aliases.length ? tabs : want;
+}
+
+/** 役割ごとの、「上にタブを付ける」をオンにしたときの既定（どの組の何枚目か） */
 export function defaultTabsFor(role: MenuRole): TabsDef {
   switch (role) {
     case 'promo':
       return tabsOf(TAB_PAIRS.touroku, 0);
     case 'normal_pre':
       return tabsOf(TAB_PAIRS.touroku, 1);
+    case 'inquiry_pre':
+      return tabsOf(TAB_PAIRS.touroku, 2);
     case 'bosai':
       return tabsOf(TAB_PAIRS.bosai, 1);
     case 'normal_2':
@@ -204,6 +220,20 @@ export const SAMPLE_DEFS: Record<string, RichMenuDef> = {
     tabs: tabsOf(TAB_PAIRS.touroku, 1),
     tiles: normalTiles(),
   },
+  inquiry_pre: {
+    role: 'inquiry_pre',
+    name: '問い合わせ（登録前）',
+    chatBarText: 'メニューを開く',
+    template: 'grid3x2',
+    colors: DEFAULT_COLORS,
+    tabs: tabsOf(TAB_PAIRS.touroku, 2),
+    tiles: [
+      // 送る文「お問い合わせ」で、名簿GAS（Inquiry.js）が種類のボタンを返す
+      { icon: 'icon:circle-question-mark', label: 'お問い合わせ', action: { type: 'message', text: 'お問い合わせ' } },
+      // 「〇〇に関するお問い合わせ」は、種類を選んだことにして本文待ちになる（登録のメリットと情報の守り方を先に返す）
+      { icon: 'icon:message-circle-question-mark', label: '登録について\n質問する', action: { type: 'message', text: '利用登録に関するお問い合わせ' } },
+    ],
+  },
   promo: {
     role: 'promo',
     name: '登録促進メニュー',
@@ -273,10 +303,13 @@ export function tileRects(def: RichMenuDef): Rect[] {
 export function buildAreas(def: RichMenuDef): Area[] {
   const areas: Area[] = [];
   if (def.tabs) {
-    const half = RM_W / 2;
+    const n = def.tabs.aliases.length;
     def.tabs.aliases.forEach((alias, i) => {
+      // 端数は最後のタブに寄せて、帯の幅（2500px）をすき間なく埋める
+      const x = Math.round((RM_W * i) / n);
+      const right = Math.round((RM_W * (i + 1)) / n);
       areas.push({
-        bounds: { x: i * half, y: 0, width: half, height: TAB_H },
+        bounds: { x, y: 0, width: right - x, height: TAB_H },
         action: { type: 'richmenuswitch', richMenuAliasId: alias, data: `tab=${alias}` },
       });
     });
@@ -448,22 +481,23 @@ export function renderRichMenu(def: RichMenuDef): HTMLCanvasElement {
 
   // タブ帯
   if (def.tabs) {
-    const half = RM_W / 2;
-    // 2つのタブは同じ文字サイズにする（長い方に合わせる）。別々に縮めると「利用登録」と「通常メニュー」で大きさが揃わない（2026-11-01）
-    const tabFontPx = Math.min(...def.tabs.labels.map((label) => fitFont(ctx, label, half - 120, 96, 56)));
+    // タブは2つか3つ。帯を等分する
+    const tabW = RM_W / def.tabs.labels.length;
+    // どのタブも同じ文字サイズにする（長い方に合わせる）。別々に縮めると「利用登録」と「通常メニュー」で大きさが揃わない（2026-11-01）
+    const tabFontPx = Math.min(...def.tabs.labels.map((label) => fitFont(ctx, label, tabW - 120, 96, 56)));
     def.tabs.labels.forEach((label, i) => {
       const on = i === def.tabs!.position;
       ctx.fillStyle = on ? col.tabOn : col.tabOff;
       if (on) {
-        roundRect(ctx, i * half, 0, half, TAB_H + 40, 40);
+        roundRect(ctx, i * tabW, 0, tabW, TAB_H + 40, 40);
         ctx.fill();
       } else {
-        ctx.fillRect(i * half, 0, half, TAB_H);
+        ctx.fillRect(i * tabW, 0, tabW, TAB_H);
       }
       ctx.fillStyle = on ? col.tabOnText : col.tabOffText;
       ctx.font = `bold ${tabFontPx}px ${FONT}`;
       ctx.textAlign = 'center';
-      ctx.fillText(label, i * half + half / 2, TAB_H / 2);
+      ctx.fillText(label, i * tabW + tabW / 2, TAB_H / 2);
     });
   }
 
