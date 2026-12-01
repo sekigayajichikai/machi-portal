@@ -42,7 +42,7 @@ export type MenuRole = 'normal' | 'normal_2' | 'promo' | 'normal_pre' | 'inquiry
 /**
  * 管理画面の「＋」で足したメニューの役割（custom_ で始まる。2026-12-01）。
  * 決まった役割（MENU_ROLES）と違い、保存行（definition.role）があるものだけが画面に出る。
- * タブは付けない1枚のメニューで、「予約」の段に入る（LINE に反映して、手順Cで出したい人に紐づける）
+ * タブは付けない1枚のメニューで、「予約」の段に入る（LINE に反映して、「出す相手を決める」で出したい人に紐づける）
  */
 export const isCustomRole = (r: string): boolean => r.startsWith('custom_');
 export const MENU_ROLES: MenuRole[] = ['normal', 'normal_2', 'promo', 'normal_pre', 'inquiry_pre', 'bosai', 'admin_normal', 'admin_inquiry', 'admin_promo'];
@@ -55,7 +55,7 @@ export const ROLE_GROUPS: Array<{ key: RoleGroup; label: string; note: string }>
   { key: 'admin', label: '管理者に出る', note: 'ホーム｜マイメニュー｜利用登録 の3タブ。住民に説明するときに使う。1枚目を「管理者だけに反映」で紐づける。名簿GASはこの組に触らない' },
   // 予約: 中身と見せ方だけ先に作っておき、まだだれにも出さないメニュー（防災訓練。2026-12-01）。
   // 出す時期が来たら、LINE に反映して③で対象の人（班長・地区長）に紐づける。終わったら紐づけを外せば元のメニューに戻る
-  { key: 'reserved', label: '予約（まだだれにも出していない）', note: '先に作っておくメニュー。「＋」で足したメニューもここに入る。出す時期が来たら、LINE に反映して手順Cで対象の人に紐づける。それまではだれにも出ない' },
+  { key: 'reserved', label: '予約（まだだれにも出していない）', note: '先に作っておくメニュー。「＋」で足したメニューもここに入る。出す時期が来たら、LINE に反映して「出す相手を決める」で対象の人に紐づける。それまではだれにも出ない' },
 ];
 export const ROLES: Array<{ key: MenuRole; group: RoleGroup; label: string; hint: string }> = [
   { key: 'normal', group: 'registered', label: 'ホーム（1枚目）', hint: '全員の既定。上のタブで2枚目「マイメニュー」に切り替えられる' },
@@ -64,7 +64,7 @@ export const ROLES: Array<{ key: MenuRole; group: RoleGroup; label: string; hint
   { key: 'promo', group: 'unregistered', label: '利用登録（1枚目）', hint: '未登録の人にだけ紐づけて出す（名簿GASが毎晩同期）。上のタブで2枚目「ホーム（登録前）」・3枚目「問い合わせ（登録前）」に切り替えられる' },
   { key: 'normal_pre', group: 'unregistered', label: 'ホーム（登録前・2枚目）', hint: '利用登録の2枚目。未登録の人がタブで切り替えて見る。中身は登録済み向けの「ホーム」と同じ' },
   { key: 'inquiry_pre', group: 'unregistered', label: '問い合わせ（登録前・3枚目）', hint: '利用登録の3枚目。未登録の人がタブで切り替えて問い合わせる。タブが3つなので、登録済み向けの「問い合わせ」とは別に作る' },
-  { key: 'admin_normal', group: 'admin', label: 'ホーム（管理者・1枚目）', hint: '管理者（DX委員）にだけ出す1枚目。手順Bの「管理者だけに反映」で紐づける。中身は「ホーム」と同じ' },
+  { key: 'admin_normal', group: 'admin', label: 'ホーム（管理者・1枚目）', hint: '管理者（DX委員）にだけ出す1枚目。「見え方を確かめる」の「管理者だけに反映」で紐づける。中身は「ホーム」と同じ' },
   // 役割の名前 admin_inquiry は、2枚目が「問い合わせ」だったころのまま（保存済みの行がこの名前なので変えない）。いまの中身はマイメニュー（2026-12-01）
   { key: 'admin_inquiry', group: 'admin', label: 'マイメニュー（管理者・2枚目）', hint: '管理者向けの2枚目。中身は登録済みの人の「マイメニュー（2枚目）」と連結' },
   { key: 'admin_promo', group: 'admin', label: '利用登録（管理者・3枚目）', hint: '管理者向けの3枚目。中身は未登録の人の「利用登録」と連結' },

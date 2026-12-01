@@ -79,7 +79,7 @@ const GROUP_TAGS: Record<string, { name: string; cls: string; note: string }> = 
   registered: { name: '登録済みの人', cls: 'bg-emerald-100 text-emerald-900', note: '1枚目「ホーム」を全員の既定にする' },
   unregistered: { name: '未登録の人', cls: 'bg-amber-100 text-amber-900', note: '名簿GASが毎日、未登録の人にだけ紐づける（全員の既定にはしない）' },
   admin: { name: '管理者', cls: 'bg-indigo-100 text-indigo-900', note: '住民に説明するときに使う。1枚目を「管理者だけに反映」で紐づける' },
-  reserved: { name: '予約', cls: 'bg-slate-200 text-slate-800', note: 'まだだれにも出していない。出す時期が来たら、LINE に反映して手順Cで対象の人に紐づける' },
+  reserved: { name: '予約', cls: 'bg-slate-200 text-slate-800', note: 'まだだれにも出していない。出す時期が来たら、LINE に反映して「出す相手を決める」で対象の人に紐づける' },
 };
 
 const blankTile = (): Tile => ({ icon: 'icon:pin', label: '', action: { type: 'uri', uri: '' } });
@@ -154,13 +154,13 @@ export const RichMenuManager: React.FC = () => {
 
   /**
    * 「＋」で足したメニュー（役割が custom_ で始まる保存行）。決まった役割の一覧に足して使う。
-   * 名前は保存したメニュー名。段は「予約」（タブなしの1枚。出す相手は手順Cで決める）
+   * 名前は保存したメニュー名。段は「予約」（タブなしの1枚。出す相手は「出す相手を決める」で決める）
    */
   const customRoles = useMemo(
     () =>
       saved
         .filter((m) => isCustomRole((m.definition as RichMenuDef | null)?.role ?? ''))
-        .map((m) => ({ key: (m.definition as RichMenuDef).role as MenuRole, group: 'reserved' as const, label: m.name, hint: '「＋」で足したメニュー。タブなしの1枚。LINE に反映して、手順Cで出したい人に紐づける' }))
+        .map((m) => ({ key: (m.definition as RichMenuDef).role as MenuRole, group: 'reserved' as const, label: m.name, hint: '「＋」で足したメニュー。タブなしの1枚。LINE に反映して、「出す相手を決める」で出したい人に紐づける' }))
         .sort((a, b) => a.key.localeCompare(b.key)),
     [saved],
   );
@@ -551,7 +551,7 @@ export const RichMenuManager: React.FC = () => {
   };
 
   /**
-   * ❷ の「この組をまとめて LINE に反映」: 同じ段（出す相手）のメニューを全部作り直す。
+   * ❷ の「タブの名前と組み合わせを保存して LINE に反映」: 同じ段（出す相手）のメニューを全部作り直す。
    * タブの文言・識別名は、いま開いているメニューのものを組の全部にそろえる（1枚だけ違うと、切り替えた先でタブが変わって見える）。
    * 送る前に全部を点検し、1枚でも問題があれば何も送らない
    */
@@ -642,12 +642,12 @@ export const RichMenuManager: React.FC = () => {
           .filter((x) => x.why);
   const pendingAll = savedLoaded ? ROLE_GROUPS.flatMap((g) => pendingIn(g.key).map((x) => ({ ...x, group: GROUP_TAGS[g.key].name }))) : [];
   const currentGroup = allRoles.find((r) => r.key === role)?.group ?? '';
-  /** 手順Aで一度に反映する枚数（予約の段は1枚ずつ） */
+  /** ❷ で一度に反映する枚数（予約の段は1枚ずつ） */
   const groupSize = currentGroup === 'reserved' ? 1 : allRoles.filter((r) => r.group === currentGroup).length;
   /** 人に紐づける前の点検: 同じ組に反映できていないメニューがあれば、エラーで知らせて止める（タブで切り替えた先が古いままになるため） */
   const assertGroupReflected = () => {
     const p = pendingIn(currentGroup);
-    if (p.length) throw new Error(`同じ組に、LINE に反映できていないメニューがあります（${p.map((x) => `${x.label}: ${x.why}`).join('、')}）。手順Aの「この組をまとめて LINE に反映」を先に押してください。このままだと、タブで切り替えた先に古いメニューが出ます`);
+    if (p.length) throw new Error(`同じ組に、LINE に反映できていないメニューがあります（${p.map((x) => `${x.label}: ${x.why}`).join('、')}）。「タブの名前と組み合わせを保存して LINE に反映」を先に押してください。このままだと、タブで切り替えた先に古いメニューが出ます`);
   };
 
   return (
@@ -1025,7 +1025,7 @@ export const RichMenuManager: React.FC = () => {
                 </li>
               ))}
             </ul>
-            <p className="mt-1 text-sm text-red-700">中身を直したときは「1 中身を作る」の「保存して LINE に反映」、タブを直したときは名前を押して選び、下の手順Aの「この組をまとめて LINE に反映」を押してください。反映するまで、LINE には前の内容が出ます。</p>
+            <p className="mt-1 text-sm text-red-700">中身を直したときは「1 中身を作る」の「保存して LINE に反映」、タブを直したときは名前を押して選び、下の「タブの名前と組み合わせを保存して LINE に反映」を押してください。反映するまで、LINE には前の内容が出ます。</p>
           </div>
         )}
         {/* 段ごとに、左に色付きの名札（だれに出すか）、右にメニューをタブの並び順で「→」でつないで出す（2026-12-01。
@@ -1165,7 +1165,7 @@ export const RichMenuManager: React.FC = () => {
 
             {/* ① 保存して LINE に反映。LINE のメニューは書き換えられないので、反映のたびに作り直す */}
             <div className={`rounded-lg border px-3 py-3 space-y-2 ${!lineId || lineOutdated ? 'border-amber-300 bg-amber-50' : 'border-emerald-200 bg-emerald-50/50'}`}>
-              <p className="text-sm font-bold text-slate-700">手順A　LINE に反映する</p>
+              <p className="text-sm font-bold text-slate-700">タブの名前と組み合わせ</p>
               <p className={`text-sm font-bold ${!lineId || lineOutdated ? 'text-amber-800' : 'text-emerald-700'}`}>
                 {!lineId
                   ? '⚠ まだ LINE に登録していません'
@@ -1175,10 +1175,10 @@ export const RichMenuManager: React.FC = () => {
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <button onClick={() => registerGroup()} disabled={!!busy} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
-                  {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} {groupSize > 1 ? `この組（${groupSize} 枚）をまとめて LINE に反映` : 'LINE に反映する'}
+                  {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} {groupSize > 1 ? `タブの名前と組み合わせを保存して LINE に反映（${groupSize} 枚）` : 'LINE に反映する'}
                 </button>
               </div>
-              {lineId && <p className="text-sm text-slate-500">反映すると LINE 上のメニューは作り直され、個別に紐づけていた人の紐づけは外れます（手順Cでもう一度紐づけてください）。</p>}
+              {lineId && <p className="text-sm text-slate-500">反映すると LINE 上のメニューは作り直され、個別に紐づけていた人の紐づけは外れます（「出す相手を決める」でもう一度紐づけてください）。</p>}
               {roleAlias && (
                 <p className={`text-sm ${roleAliasOk ? 'text-emerald-700' : 'text-amber-700'}`}>
                   エイリアス <code className="font-mono">{roleAlias}</code>：
@@ -1191,8 +1191,8 @@ export const RichMenuManager: React.FC = () => {
           <div className="space-y-3 min-w-0">
             {/* ② 見え方を確かめる */}
             <div className="rounded-lg border border-slate-200 px-3 py-3 space-y-2">
-              <p className="text-sm font-bold text-slate-700">手順B　見え方を確かめる</p>
-              {lineOutdated && <p className="text-sm text-amber-700">いま反映すると、LINE にある古い内容が出ます。先に手順Aで反映してください。</p>}
+              <p className="text-sm font-bold text-slate-700">見え方を確かめる</p>
+              {lineOutdated && <p className="text-sm text-amber-700">いま反映すると、LINE にある古い内容が出ます。先に「タブの名前と組み合わせを保存して LINE に反映」を押してください。</p>}
             <div className="flex flex-wrap items-center gap-2">
               {/* 相手を選んで、その人にだけ反映（週次配信の「この人に送る」と同じ一覧） */}
               <select
@@ -1244,7 +1244,7 @@ export const RichMenuManager: React.FC = () => {
 
             {/* ③ 出す相手を決める */}
             <div className="rounded-lg border border-slate-200 px-3 py-3 space-y-2">
-              <p className="text-sm font-bold text-slate-700">手順C　出す相手を決める</p>
+              <p className="text-sm font-bold text-slate-700">出す相手を決める</p>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm space-y-2">
               <p className="font-bold text-slate-600 flex items-center gap-1">
                 <Users size={14} /> 特定の人にだけこのメニューを出す
@@ -1300,7 +1300,7 @@ export const RichMenuManager: React.FC = () => {
                       : role === 'bosai'
                         ? '班長・地区長にだけ出すメニューです。「全員の既定」にはせず、上の欄にIDを貼って個別に紐づけます。'
                         : allRoles.find((r) => r.key === role)?.group === 'admin'
-                          ? '管理者（DX委員）にだけ出すメニューです。「全員の既定」にはしません。3枚とも LINE に反映したあと、1枚目で手順Bの「管理者だけに反映」を押します。'
+                          ? '管理者（DX委員）にだけ出すメニューです。「全員の既定」にはしません。3枚とも LINE に反映したあと、1枚目で「見え方を確かめる」の「管理者だけに反映」を押します。'
                         : 'まだ登録していない人にだけ出すメニューです。名簿GASが毎晩紐づけるので、「全員の既定」にはしません（登録済みの人にも出てしまいます）。'}
                   </span>
                 )}
