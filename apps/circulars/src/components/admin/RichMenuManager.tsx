@@ -1077,13 +1077,8 @@ export const RichMenuManager: React.FC = () => {
 
         {/* 選んだメニュー */}
         <div className="mt-5 rounded-xl border border-indigo-200 bg-indigo-50/30 px-4 py-4">
-          <p className="text-base font-bold text-indigo-900">
-            選んだメニュー: {ROLE_GROUPS.find((g) => g.key === allRoles.find((r) => r.key === role)?.group)?.label} › {allRoles.find((r) => r.key === role)?.label}
-            <span className="ml-2 text-sm font-normal text-slate-600">中身は「{contentPages.find((c) => c.role === contentRole)?.label}」（上の 1 で直します）</span>
-          </p>
-          <p className="text-sm text-slate-600 mt-1">{allRoles.find((r) => r.key === role)?.hint}</p>
           {/* LINE に出る見た目（タブ付き）。❶ のプレビューは中身だけなので、タブはここで確かめる */}
-          <div className="mt-3 max-w-xs">
+          <div className="max-w-xs">
             <p className="text-sm font-bold text-slate-600">LINE に出る見た目{def.tabs ? '（タブ付き）' : '（タブなし）'}</p>
             <div className="relative mt-1 rounded-lg border border-slate-300 overflow-hidden bg-white">
               <canvas ref={lineCanvasRef} className="block w-full" />
