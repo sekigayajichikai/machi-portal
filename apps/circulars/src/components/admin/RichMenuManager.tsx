@@ -21,7 +21,7 @@ import {
   type SavedRichMenu,
   type LineRichMenu,
 } from '@cc-saas/shared';
-import { LayoutGrid, Loader2, Save, Upload, Trash2, Star, UserCheck, Users, RefreshCw, Image as ImageIcon } from 'lucide-react';
+import { LayoutGrid, Loader2, Save, Upload, Trash2, Star, UserCheck, Users, RefreshCw, Image as ImageIcon, ChevronDown, List, Maximize2 } from 'lucide-react';
 import { showError, showToast, appConfirm } from '@/components/ui/feedback';
 import {
   type RichMenuDef,
@@ -44,6 +44,7 @@ import {
   SAMPLE_DEFS,
   TEMPLATES,
   renderRichMenu,
+  tileRects,
   ensureRichMenuFonts,
   buildRichMenuObject,
   canvasToUploadBlob,
@@ -53,6 +54,11 @@ import {
 } from './richMenuImage';
 import { ICON_PREFIX, LINE_ICONS } from './richMenuIcons';
 import { TestRecipientsButton } from './TestRecipients';
+
+/** 押せる範囲の記号（1つ目＝A）。LINE公式アカウントの管理画面と同じ呼び方 */
+const tileLetter = (i: number) => String.fromCharCode(65 + i);
+/** 「テキスト」で送る文の長さの上限（LINE の決まり） */
+const MESSAGE_TEXT_MAX = 300;
 
 const COLOR_PRESETS: Array<{ key: string; label: string; colors: RichMenuDef['colors'] }> = [
   { key: 'teal', label: '青緑（いまのメニュー）', colors: DEFAULT_COLORS },
@@ -156,6 +162,18 @@ export const RichMenuManager: React.FC = () => {
   const contentPages = useMemo(() => [...CONTENT_PAGES, ...customRoles.map((r) => ({ role: r.key, label: r.label }))], [customRoles]);
   /** 「＋」を押して名前を入れているあいだの文字（null は入力欄を出していない） */
   const [newName, setNewName] = useState<string | null>(null);
+  /** 「中身を作る」のアクション欄: 開いている記号（A＝0）。一覧にたたんでいるときは null */
+  const [openTile, setOpenTile] = useState<number | null>(0);
+  /** アクションをすべて開いて見せるか（右上の切り替え） */
+  const [expandAll, setExpandAll] = useState(false);
+  /** プレビューに、押せる範囲と記号（A・B…）を重ねるか */
+  const [showAreas, setShowAreas] = useState(true);
+  const isTileOpen = (i: number) => expandAll || openTile === i;
+  /** プレビューの記号を押したとき: そのアクションを開いて、見える所まで動かす */
+  const focusTile = (i: number) => {
+    setOpenTile(i);
+    setTimeout(() => document.getElementById(`rm-tile-${i}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 0);
+  };
 
   /**
    * 保存済みを読み終えたか。
@@ -563,168 +581,46 @@ export const RichMenuManager: React.FC = () => {
           {dirty && <span className="text-amber-700 font-bold ml-1">未保存の変更があります</span>}
         </p>
 
-        <div className="grid gap-6 lg:grid-cols-2 mt-5">
-          {/* エディタ。中身の元が別にあるメニューは、ここでは中身を直せない（直せるのはタブ＝見せ方だけ） */}
-          <div className="space-y-3 min-w-0">
-            {linkedSource && (
-              <p className="text-xs font-bold text-teal-900 bg-teal-50 border border-teal-200 rounded-lg px-3 py-2">
-                いま選んでいるメニュー（{allRoles.find((r) => r.key === role)?.label}）の中身は「{contentPages.find((c) => c.role === linkedSource)?.label}」です。直すときは、上の「{contentPages.find((c) => c.role === linkedSource)?.label}」を押してください。
-              </p>
-            )}
-            <fieldset disabled={!!linkedSource} className="min-w-0 border-0 p-0 m-0 disabled:opacity-60">
-            <div className="grid grid-cols-2 gap-2">
-              <label className="text-xs text-slate-500">
-                メニュー名（管理用）
-                <input value={def.name} onChange={(e) => update({ name: e.target.value })} className="mt-0.5 w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
-              </label>
-              <label className="text-xs text-slate-500">
-                下のバーの文言（14文字まで）
-                <input value={def.chatBarText} maxLength={14} onChange={(e) => update({ chatBarText: e.target.value })} className="mt-0.5 w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
-              </label>
-              <label className="text-xs text-slate-500">
-                レイアウト
-                <select value={def.template} onChange={(e) => setDef(defForTemplate(e.target.value as RichMenuDef['template'], def))} className="mt-0.5 w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5">
-                  {TEMPLATES.map((t) => (
-                    <option key={t.key} value={t.key}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-xs text-slate-500">
-                配色
-                <select
-                  value={COLOR_PRESETS.find((p) => p.colors === def.colors)?.key ?? 'custom'}
-                  onChange={(e) => {
-                    const p = COLOR_PRESETS.find((x) => x.key === e.target.value);
-                    if (p) {
-                      update({ colors: p.colors });
-                      setUseSavedImage(false);
-                    }
-                  }}
-                  className="mt-0.5 w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5"
-                >
-                  {COLOR_PRESETS.map((p) => (
-                    <option key={p.key} value={p.key}>
-                      {p.label}
-                    </option>
-                  ))}
-                  <option value="custom">（保存した配色）</option>
-                </select>
-              </label>
-            </div>
-            </fieldset>
-
-            {/* タイル */}
-            <fieldset disabled={!!linkedSource} className="min-w-0 border-0 p-0 m-0 disabled:opacity-60">
-            <div className="space-y-2">
-              {def.tiles.map((t, i) => (
-                <div key={i} className="rounded-lg border border-slate-200 px-3 py-2 text-xs grid grid-cols-[8rem_1fr] gap-2 items-start">
-                  {/* アイコン: 線画（richMenuIcons.ts）から選ぶ。「絵文字」を選ぶと文字で入れられる */}
-                  <div className="space-y-1">
-                    <select
-                      value={t.icon.startsWith(ICON_PREFIX) ? t.icon : ''}
-                      onChange={(e) => updateTile(i, { icon: e.target.value || '📌' })}
-                      className="w-full border border-slate-300 rounded px-1 py-1"
-                      title="アイコン"
-                    >
-                      <option value="">絵文字を入れる</option>
-                      {LINE_ICONS.map((ic) => (
-                        <option key={ic.key} value={ICON_PREFIX + ic.key}>
-                          {ic.label}
-                        </option>
-                      ))}
-                    </select>
-                    {!t.icon.startsWith(ICON_PREFIX) && (
-                      <input value={t.icon} onChange={(e) => updateTile(i, { icon: e.target.value })} className="w-full text-center text-lg border border-slate-300 rounded px-1 py-1" title="絵文字" />
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    <input value={t.label} onChange={(e) => updateTile(i, { label: e.target.value })} placeholder={`タイル${i + 1}の文言（改行で2行）`} className="w-full border border-slate-300 rounded px-2 py-1" />
-                    {(def.template === 'promo' || def.template === 'promo_tall') && i === 0 && (
-                      <>
-                        <input value={t.sub ?? ''} onChange={(e) => updateTile(i, { sub: e.target.value })} placeholder="説明（改行可）" className="w-full border border-slate-300 rounded px-2 py-1" />
-                        <input value={t.button ?? ''} onChange={(e) => updateTile(i, { button: e.target.value })} placeholder="ボタン風の文言" className="w-full border border-slate-300 rounded px-2 py-1" />
-                      </>
-                    )}
-                    <div className="flex gap-1.5">
-                      <select
-                        value={t.action.type}
-                        onChange={(e) => {
-                          const ty = e.target.value as Tile['action']['type'];
-                          updateTile(i, { action: ty === 'uri' ? { type: 'uri', uri: '' } : ty === 'message' ? { type: 'message', text: '' } : { type: 'none' } });
-                        }}
-                        className="border border-slate-300 rounded px-1.5 py-1 shrink-0"
-                      >
-                        <option value="uri">URLを開く</option>
-                        <option value="message">メッセージを送る</option>
-                        <option value="none">押せない</option>
-                      </select>
-                      {t.action.type === 'uri' && (
-                        <input value={t.action.uri} onChange={(e) => updateTile(i, { action: { type: 'uri', uri: e.target.value } })} placeholder="https://…" className="flex-1 border border-slate-300 rounded px-2 py-1 font-mono" />
-                      )}
-                      {t.action.type === 'message' && (
-                        <input value={t.action.text} onChange={(e) => updateTile(i, { action: { type: 'message', text: e.target.value } })} placeholder="押したときにトークに送られる文" className="flex-1 border border-slate-300 rounded px-2 py-1" />
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-            </fieldset>
-          </div>
-
-          {/* できあがりの画像と保存。広い画面では右に固定して、左の編集欄を下へ進めても見えたままにする（2026-12-01）。
-              狭い画面では、編集欄の下に続けて出す */}
+        {/* 並びは LINE公式アカウントの管理画面（コンテンツ設定）にそろえた（2026-12-01。はなさんの依頼: 見慣れた形のほうが迷わない）:
+            左＝プレビュー（トーク画面の下にメニュー。押せる範囲に A・B… の記号）、右＝テンプレート・画像・アクション（記号ごとに開く）。
+            向こうと違うのは、画像を自動で作るので、アクションの中にボタンの見た目（アイコン・文言）も入っていること */}
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] mt-5">
+          {/* 左: プレビューと保存。広い画面では固定して、右の設定を下へ進めても見えたままにする。狭い画面では上に出す */}
           <div className="space-y-3 lg:sticky lg:top-4 lg:self-start">
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-bold text-slate-500">
-                  画像（2500×1686）
-                  <span className="ml-1 font-normal text-slate-400">
-                    {customImage ? '手持ちの画像' : savedImageUrl ? '保存した画像（Storage）' : '定義から自動生成'}
-                  </span>
-                </label>
-                <label className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer">
-                  <ImageIcon size={14} />
-                  手持ちの画像を使う
-                  <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => setCustomImage(e.target.files?.[0] ?? null)} />
-                </label>
+            <p className="text-sm font-bold text-slate-600">プレビュー</p>
+            <div className="w-2/3 mx-auto lg:w-full rounded-xl border border-slate-300 overflow-hidden bg-white">
+              {/* トーク画面のつもりの余白（メニューが画面の下に付くことが分かるように） */}
+              <div className="h-28 lg:h-44 bg-sky-200/70 px-4 py-4">
+                <span className="inline-block rounded-full bg-white px-3 py-1.5 text-xs text-slate-600">トーク画面</span>
               </div>
-              {/* 右に固定した列（カードの半分の幅）いっぱいに出す。画面が狭くて1列になるときだけ、大きくなりすぎないよう 2/3 にする */}
-              <div className="relative w-2/3 mx-auto lg:w-full">
-                <canvas ref={canvasRef} className="w-full rounded-lg border border-slate-200" />
+              <div className="relative">
+                <canvas ref={canvasRef} className="block w-full" />
+                {/* 押せる範囲（LINE に登録する領域と同じ）。記号を押すと、右のそのアクションが開く */}
+                {showAreas && savedLoaded && tileRects(def).map((r, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => focusTile(i)}
+                    title={`${tileLetter(i)} の設定を開く`}
+                    aria-label={`${tileLetter(i)} の設定を開く`}
+                    className={`absolute flex items-center justify-center border-2 transition ${isTileOpen(i) ? 'border-emerald-500 bg-emerald-400/15' : 'border-emerald-500/50 hover:bg-emerald-400/10'}`}
+                    style={{ left: `${(r.x / RM_W) * 100}%`, top: `${(r.y / RM_H) * 100}%`, width: `${(r.w / RM_W) * 100}%`, height: `${(r.h / RM_H) * 100}%` }}
+                  >
+                    <span className="text-2xl font-black text-white" style={{ textShadow: '0 0 3px #000, 0 0 6px #000' }}>{tileLetter(i)}</span>
+                  </button>
+                ))}
                 {!savedLoaded && (
-                  <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-400">
+                  <div className="absolute inset-0 flex items-center justify-center gap-2 bg-slate-50 text-sm text-slate-400">
                     <Loader2 size={16} className="animate-spin" /> 保存したメニューを読み込んでいます…
                   </div>
                 )}
               </div>
-              {customImage ? (
-                <p className="text-[11px] text-slate-500 mt-1">
-                  {customImage.name}（{Math.round(customImage.size / 1024)}KB）を使います。「保存」で Storage に置かれ、以後はその画像が表示されます。{' '}
-                  <button onClick={() => setCustomImage(null)} className="text-blue-600 hover:underline">
-                    取り消す
-                  </button>
-                </p>
-              ) : savedImageUrl ? (
-                <p className="text-[11px] text-slate-500 mt-1">
-                  保存した画像を表示しています。タイルや色を直した内容を画像に反映するには{' '}
-                  <button onClick={() => setUseSavedImage(false)} className="text-blue-600 hover:underline">
-                    自動生成に切り替える
-                  </button>
-                  （次の「保存」で画像も置き換わります）。
-                </p>
-              ) : isUploadedImage(current) ? (
-                <p className="text-[11px] text-slate-500 mt-1">
-                  定義から自動生成した画像を表示しています。{' '}
-                  <button onClick={() => setUseSavedImage(true)} className="text-blue-600 hover:underline">
-                    保存した画像に戻す
-                  </button>
-                </p>
-              ) : null}
-              <div className="mt-2 w-2/3 mx-auto lg:w-full bg-[#c9a7e6] text-center text-xs py-1.5 rounded text-slate-700">{def.chatBarText || 'メニュー'} ▾</div>
+              <div className="border-t border-slate-200 py-2 text-center text-xs text-slate-700">{def.chatBarText || 'メニュー'} ▾</div>
             </div>
+            <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+              <input type="checkbox" checked={showAreas} onChange={(e) => setShowAreas(e.target.checked)} />
+              押せる範囲と記号（A・B…）を重ねて見せる
+            </label>
 
             {/* ❶ では保存だけ。LINE に出すのは ❷ の手順A（直した直後に住民のメニューが変わらないように。2026-12-01） */}
             <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-3 py-3 space-y-2">
@@ -736,6 +632,222 @@ export const RichMenuManager: React.FC = () => {
                 この中身を使っているところ:{' '}
                 {[contentRole, ...linkedRolesOf(contentRole)].map((r) => allRoles.find((x) => x.key === r)?.label).filter(Boolean).join('、')}
               </p>
+            </div>
+          </div>
+
+          {/* 右: 設定。中身の元が別にあるメニューは、ここでは中身を直せない（直せるのはタブ＝見せ方だけ） */}
+          <div className="space-y-6 min-w-0">
+            {linkedSource && (
+              <p className="text-xs font-bold text-teal-900 bg-teal-50 border border-teal-200 rounded-lg px-3 py-2">
+                いま選んでいるメニュー（{allRoles.find((r) => r.key === role)?.label}）の中身は「{contentPages.find((c) => c.role === linkedSource)?.label}」です。直すときは、上の「{contentPages.find((c) => c.role === linkedSource)?.label}」を押してください。
+              </p>
+            )}
+
+            <fieldset disabled={!!linkedSource} className="min-w-0 border-0 p-0 m-0 space-y-4 disabled:opacity-60">
+              <div className="grid gap-2 sm:grid-cols-[8rem_1fr] sm:items-center">
+                <span className="text-base text-slate-700">メニュー名</span>
+                <input value={def.name} onChange={(e) => update({ name: e.target.value })} aria-label="メニュー名（管理用）" className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2" />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[8rem_1fr] sm:items-center">
+                <span className="text-base text-slate-700">テンプレート</span>
+                <select value={def.template} onChange={(e) => setDef(defForTemplate(e.target.value as RichMenuDef['template'], def))} aria-label="テンプレート" className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2">
+                  {TEMPLATES.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[8rem_1fr] sm:items-center">
+                <span className="text-base text-slate-700">配色</span>
+                <select
+                  value={COLOR_PRESETS.find((p) => p.colors === def.colors)?.key ?? 'custom'}
+                  onChange={(e) => {
+                    const p = COLOR_PRESETS.find((x) => x.key === e.target.value);
+                    if (p) {
+                      update({ colors: p.colors });
+                      setUseSavedImage(false);
+                    }
+                  }}
+                  aria-label="配色"
+                  className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2"
+                >
+                  {COLOR_PRESETS.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.label}
+                    </option>
+                  ))}
+                  <option value="custom">（保存した配色）</option>
+                </select>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[8rem_1fr] sm:items-center">
+                <span className="text-base text-slate-700">下のバーの文言</span>
+                <div>
+                  <input value={def.chatBarText} maxLength={14} onChange={(e) => update({ chatBarText: e.target.value })} aria-label="下のバーの文言" className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2" />
+                  <p className="text-right text-[11px] text-slate-500 mt-0.5 tabular-nums">{def.chatBarText.length}/14</p>
+                </div>
+              </div>
+            </fieldset>
+
+            {/* 画像: ふだんは上の内容から自動で作る。手持ちの画像に差し替えることもできる */}
+            <div className="grid gap-2 sm:grid-cols-[8rem_1fr] sm:items-start">
+              <span className="text-base text-slate-700">画像</span>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-slate-700 border border-slate-400 rounded-lg cursor-pointer hover:bg-slate-50">
+                    <ImageIcon size={14} />
+                    変更
+                    <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => setCustomImage(e.target.files?.[0] ?? null)} />
+                  </label>
+                  <span className="text-xs text-slate-500">
+                    いまは: {customImage ? '手持ちの画像' : savedImageUrl ? '保存した画像' : '設定から自動で作った画像'}（2500×1686）
+                  </span>
+                </div>
+                {customImage ? (
+                  <p className="text-[11px] text-slate-500">
+                    {customImage.name}（{Math.round(customImage.size / 1024)}KB）を使います。「保存」で Storage に置かれ、以後はその画像が表示されます。{' '}
+                    <button onClick={() => setCustomImage(null)} className="text-blue-600 hover:underline">
+                      取り消す
+                    </button>
+                  </p>
+                ) : savedImageUrl ? (
+                  <p className="text-[11px] text-slate-500">
+                    保存した画像を表示しています。ボタンや色を直した内容を画像に反映するには{' '}
+                    <button onClick={() => setUseSavedImage(false)} className="text-blue-600 hover:underline">
+                      自動で作る画像に切り替える
+                    </button>
+                    （次の「保存」で画像も置き換わります）。
+                  </p>
+                ) : isUploadedImage(current) ? (
+                  <p className="text-[11px] text-slate-500">
+                    設定から自動で作った画像を表示しています。{' '}
+                    <button onClick={() => setUseSavedImage(true)} className="text-blue-600 hover:underline">
+                      保存した画像に戻す
+                    </button>
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-500">手持ちの画像（PNG・JPEG、1MB まで）に差し替えるときに押します。押せる範囲は、テンプレートのままです。</p>
+                )}
+              </div>
+            </div>
+
+            {/* アクション: 押せる範囲ごと（A・B…）に、ボタンの見た目と、押したときの動き */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-base text-slate-700">アクション</span>
+                <div className="flex" role="group" aria-label="アクションの並べ方">
+                  <button
+                    type="button"
+                    onClick={() => { setExpandAll(false); setOpenTile(null); }}
+                    aria-pressed={!expandAll}
+                    title="たたんで一覧にする"
+                    className={`px-3 py-2 border border-slate-300 rounded-l-lg ${!expandAll ? 'bg-slate-200 text-slate-900' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                  >
+                    <List size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExpandAll(true)}
+                    aria-pressed={expandAll}
+                    title="すべて開く"
+                    className={`px-3 py-2 border border-l-0 border-slate-300 rounded-r-lg ${expandAll ? 'bg-slate-200 text-slate-900' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                  >
+                    <Maximize2 size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {def.tiles.map((t, i) => {
+                const open = isTileOpen(i);
+                const summary = t.action.type === 'uri' ? `リンク: ${t.action.uri || '（未入力）'}` : t.action.type === 'message' ? `テキスト: ${t.action.text || '（未入力）'}` : '設定しない';
+                return (
+                  <div key={i} id={`rm-tile-${i}`} className={`rounded-lg border scroll-mt-4 ${open ? 'border-emerald-500' : 'border-slate-200'}`}>
+                    <button
+                      type="button"
+                      onClick={() => { if (expandAll) return; setOpenTile(open ? null : i); }}
+                      aria-expanded={open}
+                      className="w-full flex items-center gap-2 px-4 py-3 text-left"
+                    >
+                      <ChevronDown size={16} className={`shrink-0 text-blue-600 transition-transform ${open ? '' : '-rotate-90'}`} />
+                      <span className="shrink-0 w-5 font-bold text-blue-700">{tileLetter(i)}</span>
+                      <span className="shrink-0 max-w-[40%] truncate text-sm text-slate-800">{t.label.replace(/\n/g, ' ') || '（文言なし）'}</span>
+                      {!open && <span className="ml-auto min-w-0 truncate text-xs text-slate-400">{summary}</span>}
+                    </button>
+                    {open && (
+                      <fieldset disabled={!!linkedSource} className="min-w-0 border-0 m-0 px-4 pb-4 pt-0 space-y-3 text-sm disabled:opacity-60">
+                        {/* ボタンの見た目（画像を自動で作るための設定。LINE の管理画面には無い欄） */}
+                        <div className="grid gap-2 sm:grid-cols-[6rem_1fr] sm:items-start">
+                          <span className="text-slate-600 sm:text-right sm:pt-2">アイコン</span>
+                          <div className="flex flex-wrap gap-2">
+                            {/* 線画（richMenuIcons.ts）から選ぶ。「絵文字を入れる」を選ぶと文字で入れられる */}
+                            <select
+                              value={t.icon.startsWith(ICON_PREFIX) ? t.icon : ''}
+                              onChange={(e) => updateTile(i, { icon: e.target.value || '📌' })}
+                              aria-label={`${tileLetter(i)} のアイコン`}
+                              className="min-w-0 flex-1 border border-slate-300 rounded-lg px-2 py-2"
+                            >
+                              <option value="">絵文字を入れる</option>
+                              {LINE_ICONS.map((ic) => (
+                                <option key={ic.key} value={ICON_PREFIX + ic.key}>
+                                  {ic.label}
+                                </option>
+                              ))}
+                            </select>
+                            {!t.icon.startsWith(ICON_PREFIX) && (
+                              <input value={t.icon} onChange={(e) => updateTile(i, { icon: e.target.value })} aria-label="絵文字" className="w-16 text-center text-lg border border-slate-300 rounded-lg px-1 py-1" />
+                            )}
+                          </div>
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-[6rem_1fr] sm:items-start">
+                          <span className="text-slate-600 sm:text-right sm:pt-2">文言</span>
+                          <div className="space-y-2">
+                            <input value={t.label} onChange={(e) => updateTile(i, { label: e.target.value })} placeholder="ボタンの文言（改行で2行）" aria-label={`${tileLetter(i)} の文言`} className="w-full border border-slate-300 rounded-lg px-3 py-2" />
+                            {(def.template === 'promo' || def.template === 'promo_tall') && i === 0 && (
+                              <>
+                                <input value={t.sub ?? ''} onChange={(e) => updateTile(i, { sub: e.target.value })} placeholder="説明（改行可）" aria-label="説明" className="w-full border border-slate-300 rounded-lg px-3 py-2" />
+                                <input value={t.button ?? ''} onChange={(e) => updateTile(i, { button: e.target.value })} placeholder="ボタン風の文言" aria-label="ボタン風の文言" className="w-full border border-slate-300 rounded-lg px-3 py-2" />
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        {/* 押したときの動き */}
+                        <div className="grid gap-2 sm:grid-cols-[6rem_1fr] sm:items-start">
+                          <span className="text-slate-600 sm:text-right sm:pt-2">タイプ</span>
+                          <div className="space-y-2">
+                            <select
+                              value={t.action.type}
+                              onChange={(e) => {
+                                const ty = e.target.value as Tile['action']['type'];
+                                updateTile(i, { action: ty === 'uri' ? { type: 'uri', uri: '' } : ty === 'message' ? { type: 'message', text: '' } : { type: 'none' } });
+                              }}
+                              aria-label={`${tileLetter(i)} のタイプ`}
+                              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                            >
+                              <option value="uri">リンク</option>
+                              <option value="message">テキスト</option>
+                              <option value="none">設定しない</option>
+                            </select>
+                            {t.action.type === 'uri' && (
+                              <>
+                                <p className="text-xs text-slate-500">押すと、このページを開きます。</p>
+                                <input value={t.action.uri} onChange={(e) => updateTile(i, { action: { type: 'uri', uri: e.target.value } })} placeholder="https://…" aria-label={`${tileLetter(i)} のリンク`} className="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-xs" />
+                              </>
+                            )}
+                            {t.action.type === 'message' && (
+                              <>
+                                <p className="text-xs text-slate-500">押すと、この文がトークに送られます。「バス」「お問い合わせ」のような決まった言葉を入れると、その返事が返ります（{MESSAGE_TEXT_MAX}文字以内）。</p>
+                                <textarea value={t.action.text} maxLength={MESSAGE_TEXT_MAX} rows={3} onChange={(e) => updateTile(i, { action: { type: 'message', text: e.target.value } })} aria-label={`${tileLetter(i)} のテキスト`} className="w-full border border-slate-300 rounded-lg px-3 py-2" />
+                                <p className="text-right text-[11px] text-slate-500 tabular-nums">{t.action.text.length}/{MESSAGE_TEXT_MAX}</p>
+                              </>
+                            )}
+                            {t.action.type === 'none' && <p className="text-xs text-slate-500">押しても何も起きません（見せるだけのボタン）。</p>}
+                          </div>
+                        </div>
+                      </fieldset>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
