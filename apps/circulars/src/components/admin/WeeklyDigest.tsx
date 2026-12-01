@@ -88,6 +88,7 @@ import {
 } from './weeklyDigestCore';
 import { buildWeeklyMessages, markAsTestMessages, TEST_PREFIX } from './weeklyFlex';
 import { FlexPreview } from './FlexPreview';
+import { TestRecipientsButton } from './TestRecipients';
 import { CropEditor } from './CropEditor';
 import { EventCardEditDialog } from './EventCardEditDialog';
 import { type HeroCrop, type CropAspect, normalizeCrop, resolveCrop, drawCropped, loadImageCanvas, renderPdfFirstPage, cropFromBox, canvasToJpegBase64 } from './heroCrop';
@@ -1619,7 +1620,7 @@ export const WeeklyDigest: React.FC = () => {
                     value={recipient ? recipientId : ''}
                     onChange={(e) => changeRecipient(e.target.value)}
                     className="text-sm border border-slate-300 rounded-l-lg px-2 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 max-w-[14rem]"
-                    title="この人にだけ送ります。人は下の「送る相手の登録」で増やせます"
+                    title="この人にだけ送ります。相手は右の「相手を登録」か、マスタのタブで増やせます"
                   >
                     <option value="">{recipients.length === 0 ? '送る相手（未登録）' : '送る相手を選ぶ'}</option>
                     {recipients.map((r) => (
@@ -1663,91 +1664,8 @@ export const WeeklyDigest: React.FC = () => {
                   {sending === 'broadcast' ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />} 全員に配信
                 </button>
               </div>
-              {/* 「この人に送る」の送り先の登録（名前＋LINEのユーザーID。DB に共有で残り、どの端末でもプルダウンに出る。2026-11-08） */}
-              <details className="text-sm text-slate-600">
-                <summary className="cursor-pointer select-none">送る相手の登録（{recipients.length}件）</summary>
-                <div className="mt-2 space-y-2">
-                  <p className="text-xs text-slate-600">
-                    名前と LINE の ID を登録すると、上の「この人に送る」のプルダウンに出ます。どの端末からでも同じ一覧です。
-                    自分の ID（U で始まる）は LINE Developers の「あなたのユーザーID」か、名簿の LINE ID の欄で確認できます。
-                    グループ（C で始まる）は、公式LINEをそのグループに招待すると下の「参加中のグループ」に出るので、そこから登録できます。
-                  </p>
-                  <div className="flex flex-wrap items-stretch gap-1.5">
-                    <input
-                      type="text"
-                      value={newRecipientName}
-                      onChange={(e) => setNewRecipientName(e.target.value)}
-                      placeholder="名前（例: はな）"
-                      className="w-36 text-sm border border-slate-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-                    />
-                    <input
-                      type="text"
-                      value={newRecipientId}
-                      onChange={(e) => setNewRecipientId(e.target.value)}
-                      placeholder="LINEのID（U・C・R から33文字）"
-                      spellCheck={false}
-                      className={`w-72 text-sm border rounded-lg px-2 py-1.5 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${newRecipientId && !isLineRecipientId(newRecipientId) ? 'border-red-400' : 'border-slate-300'}`}
-                    />
-                    <button
-                      onClick={() => addRecipient()}
-                      disabled={recipientBusy || !newRecipientName.trim() || !isLineRecipientId(newRecipientId)}
-                      className="px-3 py-1.5 text-sm font-bold text-white bg-slate-700 rounded-lg hover:bg-slate-800 transition disabled:opacity-40"
-                    >
-                      {recipientBusy ? <Loader2 size={14} className="animate-spin" /> : '登録'}
-                    </button>
-                  </div>
-                  {recipients.length > 0 && (
-                    <ul className="text-xs space-y-0.5">
-                      {recipients.map((r) => (
-                        <li key={r.id} className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-slate-700">{recipientLabel(r)}</span>
-                          <span className="font-mono text-slate-500">{r.line_user_id.slice(0, 6)}…{r.line_user_id.slice(-4)}</span>
-                          <button onClick={() => removeRecipient(r)} disabled={recipientBusy} className="text-slate-500 hover:text-red-600 underline disabled:opacity-40">
-                            消す
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {/* 公式LINE（Bot）が参加中のグループ。line-webhook が参加・発言イベントから控える（line_groups）。登録済みのものは印だけ */}
-                  <div className="pt-1">
-                    <p className="text-xs font-bold text-slate-600">
-                      参加中のグループ（{lineGroups.length}）
-                      <button onClick={loadLineGroups} className="ml-2 font-normal text-slate-500 underline hover:text-slate-700">読み直す</button>
-                    </p>
-                    {lineGroups.length === 0 ? (
-                      <p className="text-xs text-slate-500">
-                        まだありません。LINE のグループに公式LINEを招待する（公式アカウント設定の「グループ・複数人トークへの参加を許可」が必要）と、ここに出ます。
-                      </p>
-                    ) : (
-                      <ul className="text-xs space-y-0.5">
-                        {lineGroups.map((g) => {
-                          const registered = recipients.some((r) => r.line_user_id === g.group_id);
-                          const name = g.name ?? (g.kind === 'room' ? '複数人トーク' : 'グループ（名前不明）');
-                          return (
-                            <li key={g.group_id} className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-slate-700">{name}</span>
-                              <span className="font-mono text-slate-500">{g.group_id.slice(0, 6)}…{g.group_id.slice(-4)}</span>
-                              {registered ? (
-                                <span className="text-emerald-700">登録済み</span>
-                              ) : (
-                                <button
-                                  onClick={() => addRecipient(name, g.group_id)}
-                                  disabled={recipientBusy}
-                                  className="text-emerald-700 underline hover:text-emerald-900 disabled:opacity-40"
-                                  title="この名前と ID で送る相手に登録します（名前はあとから登録し直せます）"
-                                >
-                                  送る相手に登録
-                                </button>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                </div>
-              </details>
+              {/* テストの相手の登録は外へ出した（2026-12-01。使う画面が週次配信だけでなくなったため。TestRecipients.tsx。マスタのタブにも同じ欄がある） */}
+              <TestRecipientsButton onChanged={() => { loadRecipients(); }} />
               <details className="text-sm text-slate-600">
                 <summary className="cursor-pointer select-none">開発者向け</summary>
                 <div className="mt-2 flex items-center gap-2">

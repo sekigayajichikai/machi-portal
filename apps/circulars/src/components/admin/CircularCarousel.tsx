@@ -26,11 +26,20 @@ import { Loader2, Newspaper, Send, Star } from 'lucide-react';
 import { showError, showToast } from '@/components/ui/feedback';
 import { siteUrl } from './weeklyDigestCore';
 import { markAsTestMessages } from './weeklyFlex';
+import { TestRecipientsButton } from './TestRecipients';
 import {
   CAROUSEL_BY_PRIORITY,
   CAROUSEL_MAX,
   SWIPE_NOTE,
   DEFAULT_LEAD_TEXT,
+  EXTRA_DEFAULT_POSITION,
+  carouselItems,
+  defaultNoteOf,
+  plainContent,
+  itemKey,
+  orderItems,
+  issuePdfs,
+  type IssuePdf,
   articleImageUrl,
   boxColorFor,
   boxIconFor,
@@ -106,8 +115,63 @@ export const CircularCarousel: React.FC = () => {
   }, [issueId, issues.length]);
 
   const picked = useMemo(() => pickCarouselArticles(articles), [articles]);
+
+  /**
+   * 足すカード（号の PDF。記事になっていないチラシなどを推したいとき）と、入れる位置（何枚目か）。
+   * 号ごとに、このブラウザに覚える（まだ DB には保存していない。別のパソコンでは選び直す）
+   */
+  const pdfs = useMemo<IssuePdf[]>(() => (issue ? issuePdfs(issue as any) : []), [issue]);
+  const [extraUrls, setExtraUrls] = useState<string[]>([]);
+  const extraPos = EXTRA_DEFAULT_POSITION;
+  /** 手で付け替えた順番（カードの名前の並び。空なら自動の順）と、カードごとの一言の書き直し */
+  const [order, setOrder] = useState<string[]>([]);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`circular-notice-extra:${issueId}`) ?? 'null');
+      setExtraUrls(Array.isArray(saved?.urls) ? saved.urls : []);
+      setOrder(Array.isArray(saved?.order) ? saved.order : []);
+      setNotes(saved?.notes && typeof saved.notes === 'object' ? saved.notes : {});
+    } catch {
+      setExtraUrls([]);
+      setOrder([]);
+      setNotes({});
+    }
+  }, [issueId]);
+  /** 足した PDF・順番・一言を、号ごとにこのブラウザに覚える */
+  const persist = (next: { urls?: string[]; order?: string[]; notes?: Record<string, string> }) => {
+    const data = { urls: next.urls ?? extraUrls, order: next.order ?? order, notes: next.notes ?? notes };
+    setExtraUrls(data.urls);
+    setOrder(data.order);
+    setNotes(data.notes);
+    try {
+      localStorage.setItem(`circular-notice-extra:${issueId}`, JSON.stringify(data));
+    } catch {
+      /* 保存できなくても画面は動く */
+    }
+  };
+  /** 選んだ順のまま（いまの号に無い URL は捨てる） */
+  const extras = useMemo(() => extraUrls.map((u) => pdfs.find((p) => p.url === u)).filter((p): p is IssuePdf => !!p), [extraUrls, pdfs]);
+  const items = useMemo(() => orderItems(carouselItems(picked, extras, extraPos), order), [picked, extras, extraPos, order]);
+  /** カードを newIndex 番目（0始まり）へ動かす。動かしたら、いまの並び全体を「手で決めた順番」として覚える */
+  const moveItem = (key: string, newIndex: number) => {
+    const keys = items.map(itemKey);
+    const from = keys.indexOf(key);
+    if (from < 0) return;
+    keys.splice(from, 1);
+    keys.splice(Math.max(0, Math.min(keys.length, newIndex)), 0, key);
+    persist({ order: keys });
+  };
+  /** PDF の付け外し。順番を手で決めているときは、足した PDF を 3枚目に入れる */
+  const toggleExtra = (url: string) => {
+    const on = extraUrls.includes(url);
+    const urls = on ? extraUrls.filter((u) => u !== url) : [...extraUrls, url];
+    const key = `p:${url}`;
+    const nextOrder = order.length === 0 ? order : on ? order.filter((k) => k !== key) : [...order.slice(0, EXTRA_DEFAULT_POSITION - 1), key, ...order.slice(EXTRA_DEFAULT_POSITION - 1)];
+    persist({ urls, order: nextOrder });
+  };
   const pickedIds = useMemo(() => new Set(picked.map((a) => a.id)), [picked]);
-  const messages = useMemo(() => (issue ? buildCircularMessages(issue.title, issue.id, intro, lead, picked) : []), [issue, intro, lead, picked]);
+  const messages = useMemo(() => (issue ? buildCircularMessages(issue.title, issue.id, intro, lead, items, notes) : []), [issue, intro, lead, items, notes]);
   /** 一覧は、載る記事を先に（載る順）、そのあとに載らない記事 */
   const listed = useMemo(() => [...picked, ...articles.filter((a) => !pickedIds.has(a.id))], [picked, articles, pickedIds]);
 
@@ -241,8 +305,100 @@ export const CircularCarousel: React.FC = () => {
               </ul>
             )}
           </div>
+
+          {/* PDF を足す: 記事になっていないチラシなどを、カードとして入れる */}
+          {pdfs.length > 0 && (
+            <div>
+              <p className="text-xs font-bold text-slate-600">
+                PDF を足す（{extras.length}件）
+                <span className="ml-2 font-normal text-slate-500">記事になっていないチラシなどを、カードとして入れられます</span>
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">足すと3枚目に入ります。順番は、下の「カードの順番と一言」で付け替えられます</p>
+              <ul className="mt-1 divide-y divide-slate-100 border border-slate-200 rounded-lg max-h-64 overflow-y-auto">
+                {pdfs.map((p) => {
+                  const on = extraUrls.includes(p.url);
+                  return (
+                    <li key={p.url} className="px-2 py-2 text-sm">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" checked={on} onChange={() => toggleExtra(p.url)} />
+                        <span className="min-w-0 flex-1 truncate">{p.label}</span>
+                        <span className="shrink-0 text-[10px] text-slate-400 truncate max-w-[9rem]">{p.publisher}</span>
+                        <span className="shrink-0 text-[10px] text-slate-400">{p.thumbnail ? '画像あり' : '文字'}</span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
+          {/* カードの順番と一言: 番号を選ぶと、その位置へ動く。一言は、サムネイルの下に出る文 */}
+          {items.length > 0 && (
+            <div>
+              <p className="text-xs font-bold text-slate-600">
+                カードの順番と一言（{items.length}枚）
+                <span className="ml-2 font-normal text-slate-500">番号を選ぶと順番が変わります。一言は、絵の下に出る文です（改行できます）</span>
+                {(order.length > 0 || Object.keys(notes).length > 0) && (
+                  <button onClick={() => persist({ order: [], notes: {} })} className="ml-2 font-normal text-blue-600 hover:underline">
+                    自動の順番と一言に戻す
+                  </button>
+                )}
+              </p>
+              <ul className="mt-1 divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                {items.map((it, i) => {
+                  const key = itemKey(it);
+                  const title = it.kind === 'article' ? it.article.title : it.pdf.label;
+                  return (
+                    <li key={key} className="px-2 py-2 text-sm space-y-1">
+                      <div className="flex items-center gap-2">
+                        <select value={i} onChange={(e) => moveItem(key, Number(e.target.value))} className="shrink-0 border border-slate-300 rounded px-1 py-1 bg-white font-bold text-emerald-700" aria-label="順番">
+                          {items.map((_, n) => (
+                            <option key={n} value={n}>
+                              {n + 1}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{it.kind === 'article' ? '記事' : 'PDF'}</span>
+                        <span className="min-w-0 flex-1 truncate font-bold">{title}</span>
+                        {/* 短い記事で、押さなくても読めるようにしたいとき: 本文を一言に入れる（入れたあと、長ければ削る） */}
+                        {it.kind === 'article' && plainContent(it.article) && (
+                          <button onClick={() => persist({ notes: { ...notes, [key]: plainContent(it.article).slice(0, 300) } })} className="shrink-0 text-[11px] text-blue-600 hover:underline" title="記事の本文を、下の一言の欄に入れます">
+                            本文を入れる
+                          </button>
+                        )}
+                        {notes[key] !== undefined && (
+                          <button
+                            onClick={() => {
+                              const next = { ...notes };
+                              delete next[key];
+                              persist({ notes: next });
+                            }}
+                            className="shrink-0 text-[11px] text-slate-500 hover:underline"
+                            title="この一言を、自動の文に戻します"
+                          >
+                            戻す
+                          </button>
+                        )}
+                      </div>
+                      {/* 改行できる（Enter で改行。LINE のカードでもそのまま改行される） */}
+                      <textarea
+                        value={notes[key] ?? defaultNoteOf(it)}
+                        onChange={(e) => persist({ notes: { ...notes, [key]: e.target.value } })}
+                        placeholder="絵の下に出る一言（空にすると出しません）"
+                        maxLength={300}
+                        rows={Math.min(8, Math.max(2, (notes[key] ?? defaultNoteOf(it)).split('\n').length + 1))}
+                        className="w-full text-xs border border-slate-300 rounded px-2 py-1.5 leading-relaxed"
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-0.5 text-[11px] text-slate-500">順番と一言は、号ごとにこのブラウザに覚えます。</p>
+            </div>
+          )}
         </div>
 
+        {/* （左の続き）PDF を足す */}
         {/* 右: LINE での見え方の見本と、テスト送信 */}
         <div className="space-y-3 min-w-0">
           <p className="text-xs font-bold text-slate-600">LINE での見え方（見本）</p>
@@ -252,15 +408,38 @@ export const CircularCarousel: React.FC = () => {
               {intro.trim()}
               {'\n'}
               <span className="text-blue-600 underline break-all">{issue ? issueUrl(issue.id) : siteUrl()}</span>
-              {picked.length > 0 && `\n${[lead.trim(), SWIPE_NOTE].filter(Boolean).join('\n')}`}
+              {items.length > 0 && `\n${[lead.trim(), SWIPE_NOTE].filter(Boolean).join('\n')}`}
             </div>
             {/* カルーセル（横にめくる） */}
-            {picked.length > 0 && issue && (
+            {items.length > 0 && issue && (
               <div className="flex gap-2 overflow-x-auto pb-2 snap-x">
-                {picked.map((a) => {
+                {items.map((it) => {
+                  if (it.kind === 'pdf') {
+                    const p = it.pdf;
+                    return (
+                      <div key={p.url} className="shrink-0 w-56 snap-start rounded-2xl bg-white overflow-hidden flex flex-col">
+                        {p.thumbnail ? (
+                          <img src={p.thumbnail} alt="" className="w-full aspect-[3/4] object-cover" />
+                        ) : (
+                          <div className="h-[170px] flex flex-col items-center justify-center gap-1 px-3 text-center text-white font-bold bg-[#b8860b]">
+                            <span className="text-4xl leading-none" aria-hidden="true">📄</span>
+                            <span className={`${boxTextSize(p.label).cls} leading-snug line-clamp-3`}>{p.label}</span>
+                          </div>
+                        )}
+                        <div className="px-3 py-2 flex-1">
+                          <p className="font-bold text-sm line-clamp-2">{p.label}</p>
+                          {(notes[itemKey(it)] ?? p.publisher).trim() && <p className="mt-1 text-xs text-slate-600 whitespace-pre-wrap">{(notes[itemKey(it)] ?? p.publisher).trim()}</p>}
+                        </div>
+                        <div className="px-3 pb-3">
+                          <div className="rounded-lg bg-[#1f8f8f] text-white text-center text-sm font-bold py-2">チラシを見る</div>
+                        </div>
+                      </div>
+                    );
+                  }
+                  const a = it.article;
                   const img = articleImageUrl(a);
                   const text = boxTextFor(a);
-                  const note = cardNoteFor(a);
+                  const note = (notes[itemKey(it)] ?? cardNoteFor(a)).trim();
                   return (
                     <div key={a.id} className="shrink-0 w-56 snap-start rounded-2xl bg-white overflow-hidden flex flex-col">
                       {img ? (
@@ -274,7 +453,7 @@ export const CircularCarousel: React.FC = () => {
                       {/* 画像が無いカードは、上の箱にタイトルが出ているので、下には一言だけ */}
                       <div className="px-3 py-2 flex-1">
                         {img && <p className="font-bold text-sm line-clamp-2">{a.title || text}</p>}
-                        {img ? note && <p className="mt-1 text-xs text-slate-600 line-clamp-3">{note}</p> : <p className="text-xs text-slate-600 line-clamp-3">{note || text}</p>}
+                        {img ? note && <p className="mt-1 text-xs text-slate-600 whitespace-pre-wrap">{note}</p> : <p className="text-xs text-slate-600 whitespace-pre-wrap">{note || text}</p>}
                       </div>
                       <div className="px-3 pb-3">
                         <div className="rounded-lg bg-[#1f8f8f] text-white text-center text-sm font-bold py-2">記事を読む</div>
@@ -299,7 +478,7 @@ export const CircularCarousel: React.FC = () => {
           <div className="rounded-lg border border-slate-200 px-3 py-3 space-y-2">
             <p className="text-xs font-bold text-slate-700">テストで送る</p>
             <div className="flex flex-wrap items-center gap-2">
-              <select value={recipient ? recipientId : ''} onChange={(e) => changeRecipient(e.target.value)} className="text-xs border border-slate-300 rounded-lg px-2 py-2 bg-white" title="相手の登録・削除は、週次配信の「送る相手の登録」で行います">
+              <select value={recipient ? recipientId : ''} onChange={(e) => changeRecipient(e.target.value)} className="text-xs border border-slate-300 rounded-lg px-2 py-2 bg-white" title="相手の登録・削除は、右の「相手を登録」か、マスタのタブで行います">
                 <option value="">{recipients.length === 0 ? '送る相手（未登録）' : '送る相手を選ぶ'}</option>
                 {recipients.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -307,6 +486,7 @@ export const CircularCarousel: React.FC = () => {
                   </option>
                 ))}
               </select>
+              <TestRecipientsButton onChanged={() => listLineTestRecipients().then(setRecipients).catch(() => undefined)} />
               <button onClick={sendTest} disabled={!!busy || !recipient || messages.length === 0} className="flex items-center gap-1 px-3 py-2 text-xs font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50">
                 {busy === 'send' ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} この人に送る
               </button>

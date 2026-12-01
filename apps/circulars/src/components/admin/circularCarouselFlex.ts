@@ -105,7 +105,31 @@ export function boxTextSize(text: string): { flex: string; cls: string } {
   return { flex: 'md', cls: 'text-base' };
 }
 
-/** カードの下の一言（短い要約 → 要約） */
+/** 一言の行数の上限（LINE のカード。長すぎるとカードが縦に伸びる） */
+export const NOTE_MAX_LINES = 12;
+
+/**
+ * 記事の本文（Markdown）を、LINE のカードに出せる素の文にする。
+ * 先頭の見出し（### …）は、タイトルと重なるので外す。強調の記号を外し、箇条書きは「・」にする。改行は残す（空行は詰める）
+ */
+export function plainContent(a: Article): string {
+  return (a.content || '')
+    .replace(/\r/g, '')
+    .replace(/^\s*#{1,6}\s+.*\n+/, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/\\([*_#\[\]()])/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^\s*[-*]\s+/gm, '・')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+}
+
+/**
+ * カードの下の一言の既定＝短い要約（無ければ要約）。画面で書き直せる。
+ * 本文をそのまま入れる案は、カードが長くなりすぎたので自動ではやらない（2026-12-01）。
+ * 短い記事で本文を載せたいときは、画面の「本文を入れる」で plainContent を一言に入れてから削る
+ */
 export const cardNoteFor = (a: Article): string => (a.brief || a.summary || '').trim();
 
 /** 記事の個別ページ（ポータル） */
@@ -122,10 +146,10 @@ export function defaultIntroText(issueTitle: string): string {
 }
 
 /** 記事1件のカード */
-function articleBubble(a: Article): Record<string, unknown> {
+function articleBubble(a: Article, noteOverride?: string): Record<string, unknown> {
   const img = articleImageUrl(a);
   const text = boxTextFor(a);
-  const note = cardNoteFor(a);
+  const note = (noteOverride ?? cardNoteFor(a)).trim();
   const hero = img
     ? { type: 'image', url: img, size: 'full', aspectRatio: '20:13', aspectMode: 'cover', action: { type: 'uri', uri: articleUrl(a) } }
     : {
@@ -147,9 +171,9 @@ function articleBubble(a: Article): Record<string, unknown> {
   const bodyTexts = img
     ? [
         { type: 'text', text: a.title || text, weight: 'bold', size: 'md', wrap: true, maxLines: 2 },
-        ...(note ? [{ type: 'text', text: note, size: 'sm', color: '#555555', wrap: true, maxLines: 3 }] : []),
+        ...(note ? [{ type: 'text', text: note, size: 'sm', color: '#555555', wrap: true, maxLines: NOTE_MAX_LINES }] : []),
       ]
-    : [{ type: 'text', text: note || text, size: 'sm', color: '#555555', wrap: true, maxLines: 3 }];
+    : [{ type: 'text', text: note || text, size: 'sm', color: '#555555', wrap: true, maxLines: NOTE_MAX_LINES }];
   return {
     type: 'bubble',
     size: 'kilo',
@@ -170,6 +194,110 @@ function articleBubble(a: Article): Record<string, unknown> {
 
 /** 号のページ（/?issue=<号ID>。公開側の CircularsView がこの号を最初に開く） */
 export const issueUrl = (issueId: string): string => `${siteUrl()}/?issue=${issueId}`;
+
+/** 号に付いている PDF（チラシ・おたよりなど。newsletters.source_pdf_urls の1件） */
+export interface IssuePdf {
+  url: string;
+  label: string;
+  publisher: string;
+  /** 1ページ目の画像の URL（まだ無い・作れなかったときは '' ） */
+  thumbnail: string;
+}
+
+/** 号の PDF の一覧（source_pdf_urls。文字列だけの古い形にも対応） */
+export function issuePdfs(issue: { source_pdf_urls?: unknown[] | null }): IssuePdf[] {
+  const seen = new Set<string>();
+  const out: IssuePdf[] = [];
+  for (const e of (issue.source_pdf_urls ?? []) as any[]) {
+    const url: string = typeof e === 'string' ? e : e?.url;
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const thumb: string = typeof e === 'string' ? '' : (e.thumbnail ?? '');
+    out.push({
+      url,
+      label: ((typeof e === 'string' ? '' : e.label) || decodeURIComponent(url.split('/').pop() || 'PDF')).trim(),
+      publisher: (typeof e === 'string' ? '' : e.publisher) || '',
+      thumbnail: /^https:\/\//.test(thumb) ? thumb : '',
+    });
+  }
+  return out;
+}
+
+/** 足した PDF を入れる位置の既定（3枚目） */
+export const EXTRA_DEFAULT_POSITION = 3;
+
+/**
+ * PDF のカード（記事ではないチラシなどを推したいとき。2026-12-01「どんど焼きサポーター大々募集」）。
+ * 絵は PDF の1ページ目の画像（縦長なので 3:4）。無ければ、名前を大きな文字にした箱
+ */
+function pdfBubble(p: IssuePdf, noteOverride?: string): Record<string, unknown> {
+  const size = boxTextSize(p.label);
+  const note = (noteOverride ?? p.publisher).trim();
+  const hero = p.thumbnail
+    ? { type: 'image', url: p.thumbnail, size: 'full', aspectRatio: '3:4', aspectMode: 'cover', action: { type: 'uri', uri: p.url } }
+    : {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#b8860b',
+        height: '170px',
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingAll: 'lg',
+        spacing: 'sm',
+        action: { type: 'uri', uri: p.url },
+        contents: [
+          { type: 'text', text: '📄', size: '3xl', align: 'center' },
+          { type: 'text', text: p.label, color: '#ffffff', weight: 'bold', size: size.flex, wrap: true, maxLines: 3, align: 'center' },
+        ],
+      };
+  return {
+    type: 'bubble',
+    size: 'kilo',
+    hero,
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      spacing: 'sm',
+      contents: [
+        { type: 'text', text: p.label, weight: 'bold', size: 'md', wrap: true, maxLines: 2 },
+        ...(note ? [{ type: 'text', text: note, size: 'sm', color: '#555555', wrap: true, maxLines: NOTE_MAX_LINES }] : []),
+      ],
+    },
+    footer: {
+      type: 'box',
+      layout: 'vertical',
+      contents: [{ type: 'button', style: 'primary', color: '#1f8f8f', height: 'sm', action: { type: 'uri', label: 'チラシを見る', uri: p.url } }],
+    },
+  };
+}
+
+/** カードの並び（記事のあいだに、足した PDF を position 枚目から入れる）。合計は 11 枚まで（最後のボタンのカードを足して 12 枚） */
+export type CarouselItem = { kind: 'article'; article: Article } | { kind: 'pdf'; pdf: IssuePdf };
+export function carouselItems(picked: Article[], extras: IssuePdf[], position: number): CarouselItem[] {
+  const items: CarouselItem[] = picked.map((article) => ({ kind: 'article', article }));
+  const at = Math.max(0, Math.min(items.length, Math.round(position) - 1));
+  items.splice(at, 0, ...extras.map((pdf) => ({ kind: 'pdf' as const, pdf })));
+  return items.slice(0, 11);
+}
+
+/** カードを見分ける名前（順番と一言を覚えるのに使う） */
+export const itemKey = (it: CarouselItem): string => (it.kind === 'article' ? `a:${it.article.id}` : `p:${it.pdf.url}`);
+/** カードの下の一言の既定（記事＝短い要約、PDF＝発行元） */
+export const defaultNoteOf = (it: CarouselItem): string => (it.kind === 'article' ? cardNoteFor(it.article) : it.pdf.publisher);
+
+/**
+ * 手で付け替えた順番（order＝カードの名前の並び）に並べ直す。
+ * order に無いカード（あとから☆を付けた記事など）は、もとの位置のまま入る
+ */
+export function orderItems(base: CarouselItem[], order: string[]): CarouselItem[] {
+  if (order.length === 0) return base;
+  const known = base.filter((it) => order.includes(itemKey(it))).sort((x, y) => order.indexOf(itemKey(x)) - order.indexOf(itemKey(y)));
+  const out = [...known];
+  base.forEach((it, i) => {
+    if (!order.includes(itemKey(it))) out.splice(Math.min(i, out.length), 0, it);
+  });
+  return out;
+}
 
 /** 最後のカード: 「回覧板を全部見る」（この号のページ。前の号は、開いた先のページの上で選べる） */
 function allBubble(issueTitle: string, issueId: string): Record<string, unknown> {
@@ -199,17 +327,18 @@ function allBubble(issueTitle: string, issueId: string): Record<string, unknown>
 
 /** 送るメッセージ（文 → カルーセル）。載せる記事が無ければ文だけ */
 /**
+ * items は並べ終えたカード（carouselItems → orderItems）。notes はカードごとの一言の書き直し（無ければ既定）。
  * 文の並び（2026-12-01）: 最初の文 → 号のページの URL → カードへの一言 → 「（カードは横にめくれます）」
  * カードが無いときは、最初の文と URL だけ
  */
-export function buildCircularMessages(issueTitle: string, issueId: string, intro: string, lead: string, picked: Article[]): LineMessage[] {
-  const tail = picked.length > 0 ? [lead.trim(), SWIPE_NOTE].filter(Boolean) : [];
+export function buildCircularMessages(issueTitle: string, issueId: string, intro: string, lead: string, items: CarouselItem[], notes: Record<string, string> = {}): LineMessage[] {
+  const tail = items.length > 0 ? [lead.trim(), SWIPE_NOTE].filter(Boolean) : [];
   const msgs: LineMessage[] = [{ type: 'text', text: [intro.trim(), issueUrl(issueId), ...tail].join('\n') }];
-  if (picked.length > 0) {
+  if (items.length > 0) {
     msgs.push({
       type: 'flex',
       altText: `${issueTitle}の回覧板を公開しました`,
-      contents: { type: 'carousel', contents: [...picked.map(articleBubble), allBubble(issueTitle, issueId)] },
+      contents: { type: 'carousel', contents: [...items.map((it) => (it.kind === 'article' ? articleBubble(it.article, notes[itemKey(it)]) : pdfBubble(it.pdf, notes[itemKey(it)]))), allBubble(issueTitle, issueId)] },
     });
   }
   return msgs;
