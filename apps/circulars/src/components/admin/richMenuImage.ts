@@ -105,8 +105,8 @@ export const TAB_PAIRS: Record<'normal' | 'bosai' | 'touroku' | 'admin', { label
   normal: { labels: ['ホーム', 'マイメニュー'], aliases: ['menu-normal', 'menu-normal-2'] },
   /** 地区長・班長向け ⇄ 防災訓練（地区長・班長に紐づける。後回し） */
   bosai: { labels: ['いつもの', '防災訓練'], aliases: ['menu-leader', 'menu-bosai'] },
-  /** 利用登録 ⇄ ホーム（登録前） ⇄ 問い合わせ（登録前）（未登録の人に紐づける。2026-12-01 に3タブへ） */
-  touroku: { labels: ['利用登録', 'ホーム', '問い合わせ'], aliases: ['menu-touroku', 'menu-normal-pre', 'menu-toiawase-pre'] },
+  /** 登録のお願い ⇄ ホーム（登録前） ⇄ 問い合わせ（登録前）（未登録の人に紐づける。2026-12-01 に3タブへ。タブの名前は、管理者の組・メニューの名前と同じ「登録のお願い」にそろえた） */
+  touroku: { labels: ['登録のお願い', 'ホーム', '問い合わせ'], aliases: ['menu-touroku', 'menu-normal-pre', 'menu-toiawase-pre'] },
   /** ホーム ⇄ マイメニュー ⇄ 登録のお願い（管理者＝DX委員に紐づける。名簿GAS の RICHMENU_ALIASES には入れない＝GAS は触らない） */
   admin: { labels: ['ホーム', 'マイメニュー', '登録のお願い'], aliases: ['menu-admin', 'menu-admin-2', 'menu-admin-3'] },
 };
@@ -132,6 +132,7 @@ export function upgradeTabs(role: MenuRole, tabs: TabsDef | null): TabsDef | nul
 /** 以前の既定のタブの文言。保存済みのメニューがこの並びのままなら、開いたときにいまの既定へ置き換える */
 const RETIRED_TAB_LABELS: string[][] = [
   ['ホーム', '問い合わせ', '登録のお願い'], // 管理者の組。2026-12-01 に2枚目を「マイメニュー」へ
+  ['利用登録', 'ホーム', '問い合わせ'], // 未登録の人の組。2026-12-01 に1枚目を「登録のお願い」へ（名前が2通りあった）
 ];
 
 /** 役割ごとの、「上にタブを付ける」をオンにしたときの既定（どの組の何枚目か） */
