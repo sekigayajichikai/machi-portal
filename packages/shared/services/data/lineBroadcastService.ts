@@ -137,6 +137,50 @@ export async function getWeeklyDigestSends(limit = 10): Promise<WeeklyDigestSend
 }
 
 // ---------------------------------------------------------------------------
+// 回覧板のお知らせ（毎月の公開の案内）の配信履歴（circular_notice_sends。2026-12-01）
+// 週次配信の履歴とは別の表（週次配信の「この配信日は配信済み」の判定に混ざらないように）
+// ---------------------------------------------------------------------------
+
+/** 回覧板のお知らせの配信履歴の1件 */
+export interface CircularNoticeSend {
+  id: string;
+  /** 送った号（newsletters.id。号が消えていれば null） */
+  newsletter_id: string | null;
+  issue_title: string | null;
+  /** user: 選んだ1人へのテスト / broadcast: 全員 */
+  mode: LineSendMode;
+  /** テストの相手の名前（全員配信では null） */
+  recipient_name: string | null;
+  /** 最初に送る文 */
+  text: string | null;
+  card_count: number | null;
+  messages: unknown;
+  line_status: number | null;
+  sent_at: string;
+}
+
+/** 配信履歴を保存する。表がまだ無いときなどは false（送信自体は成功しているので、例外にはしない） */
+export async function recordCircularNoticeSend(entry: Omit<CircularNoticeSend, 'id' | 'sent_at'>): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return false;
+  const { error } = await supabase.from('circular_notice_sends').insert(entry);
+  if (error) console.warn('回覧板のお知らせの配信履歴を保存できませんでした（sql/migrations/2026-12-01-circular-notice-sends.sql が未適用の可能性）:', error.message);
+  return !error;
+}
+
+/** 直近の配信履歴。表がまだ無い・読めないときは null（画面で「履歴の表がありません」と出すため、空の一覧と区別する） */
+export async function getCircularNoticeSends(limit = 20): Promise<CircularNoticeSend[] | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('circular_notice_sends')
+    .select('id, newsletter_id, issue_title, mode, recipient_name, text, card_count, line_status, sent_at')
+    .order('sent_at', { ascending: false })
+    .limit(limit);
+  if (error) return null;
+  return (data || []) as CircularNoticeSend[];
+}
+// ---------------------------------------------------------------------------
 // 予約配信（weekly_digest_schedules）。送るのは pg_cron → Edge Function line-broadcast（run-scheduled）
 // ---------------------------------------------------------------------------
 
