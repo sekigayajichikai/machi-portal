@@ -4,6 +4,7 @@
  * テンプレート:
  *   grid3x2 … 3列×2行の6タイル（いまの公式LINEのメニューと同じ）
  *   promo   … 大きな1枠（左2列ぶん）＋小さな2枠（登録促進メニュー用）
+ *   promo_tall … 大きな1枠（左2列ぶん）＋右に縦長の1枠（登録促進メニュー用。2026-12-01）
  * タブ … 上部15%に2つか3つのタブ。押すと別のメニュー（エイリアス）に切り替わる（richmenuswitch）
  *   組は3つ（TAB_PAIRS）: いつもの／問い合わせ（全員の通常メニュー）、
  *   利用登録／通常メニュー／問い合わせ（未登録の人向け。3タブ。2026-12-01）、地区長・班長向け／防災訓練（後回し）
@@ -115,7 +116,7 @@ export interface RichMenuDef {
   role?: MenuRole;
   name: string;
   chatBarText: string;
-  template: 'grid3x2' | 'promo';
+  template: 'grid3x2' | 'promo' | 'promo_tall';
   colors: { bg: string; tile: string; tileBorder: string; text: string; tabOn: string; tabOff: string; tabOnText: string; tabOffText: string; accent: string };
   tabs: TabsDef | null;
   tiles: Tile[];
@@ -173,6 +174,7 @@ export const PROMO_COLORS: RichMenuDef['colors'] = {
 export const TEMPLATES: Array<{ key: RichMenuDef['template']; label: string; tiles: number }> = [
   { key: 'grid3x2', label: '6タイル（3列×2行）', tiles: 6 },
   { key: 'promo', label: '登録促進（大1＋小2）', tiles: 3 },
+  { key: 'promo_tall', label: '登録促進（大1＋縦長1）', tiles: 2 },
 ];
 
 /** 通常メニューの6タイル（「通常メニュー」と「通常メニュー（登録前）」で同じ中身にする） */
@@ -229,16 +231,15 @@ export const SAMPLE_DEFS: Record<string, RichMenuDef> = {
     tabs: tabsOf(TAB_PAIRS.touroku, 2),
     tiles: [
       // 送る文「お問い合わせ」で、名簿GAS（Inquiry.js）が種類のボタンを返す
+      // 3枚目は総合の窓口だけにする（登録についての質問は1枚目の「登録について質問する」から。2026-12-01）
       { icon: 'icon:circle-question-mark', label: 'お問い合わせ', action: { type: 'message', text: 'お問い合わせ' } },
-      // 「〇〇に関するお問い合わせ」は、種類を選んだことにして本文待ちになる（登録のメリットと情報の守り方を先に返す）
-      { icon: 'icon:message-circle-question-mark', label: '登録について\n質問する', action: { type: 'message', text: '利用登録に関するお問い合わせ' } },
     ],
   },
   promo: {
     role: 'promo',
     name: '登録促進メニュー',
     chatBarText: '利用登録はこちら',
-    template: 'promo',
+    template: 'promo_tall',
     colors: PROMO_COLORS,
     tabs: tabsOf(TAB_PAIRS.touroku, 0),
     tiles: [
@@ -249,9 +250,8 @@ export const SAMPLE_DEFS: Record<string, RichMenuDef> = {
         button: '利用登録フォームへ ›',
         action: { type: 'uri', uri: 'https://liff.line.me/2009265243-QfQURcn1' },
       },
-      { icon: 'icon:clipboard-list', label: '回覧板を\n見てみる', action: { type: 'uri', uri: 'https://sekigayajichikai.vercel.app/' } },
-      // 送る文「お問い合わせ」で、名簿GAS（Inquiry.js）が種類のボタンを返す
-      { icon: 'icon:circle-question-mark', label: 'お問い合わせ', action: { type: 'message', text: 'お問い合わせ' } },
+      // 「〇〇に関するお問い合わせ」は、種類を選んだことにして本文待ちになる（名簿GAS の Inquiry.js。登録のメリットと情報の守り方を先に返す）
+      { icon: 'icon:message-circle-question-mark', label: '登録について\n質問する', action: { type: 'message', text: '利用登録に関するお問い合わせ' } },
     ],
   },
   bosai: {
@@ -292,9 +292,12 @@ export function tileRects(def: RichMenuDef): Rect[] {
   const cw = (RM_W - PAD * (cols + 1)) / cols;
   const rh = (areaH - PAD * (rows + 1)) / rows;
   const cell = (c: number, r: number): Rect => ({ x: PAD + c * (cw + PAD), y: top + PAD + r * (rh + PAD), w: cw, h: rh });
-  if (def.template === 'promo') {
+  if (def.template === 'promo' || def.template === 'promo_tall') {
     const big = cell(0, 0);
-    return [{ x: big.x, y: big.y, w: cw * 2 + PAD, h: rh * 2 + PAD }, cell(2, 0), cell(2, 1)];
+    const bigRect = { x: big.x, y: big.y, w: cw * 2 + PAD, h: rh * 2 + PAD };
+    // promo_tall は右の列を上下つなげた縦長の1枠にする
+    if (def.template === 'promo_tall') return [bigRect, { ...cell(2, 0), h: rh * 2 + PAD }];
+    return [bigRect, cell(2, 0), cell(2, 1)];
   }
   return [cell(0, 0), cell(1, 0), cell(2, 0), cell(0, 1), cell(1, 1), cell(2, 1)];
 }
@@ -489,8 +492,15 @@ export function renderRichMenu(def: RichMenuDef): HTMLCanvasElement {
       const on = i === def.tabs!.position;
       ctx.fillStyle = on ? col.tabOn : col.tabOff;
       if (on) {
-        roundRect(ctx, i * tabW, 0, tabW, TAB_H + 40, 40);
+        // 選んでいるタブは上の角だけ丸め、下は帯の下端でそろえる。
+        // 帯より下にはみ出させると、背景の色が違うメニューで出っ張って見えた（2026-12-01）
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(i * tabW, 0, tabW, TAB_H);
+        ctx.clip();
+        roundRect(ctx, i * tabW, 0, tabW, TAB_H + 80, 40);
         ctx.fill();
+        ctx.restore();
       } else {
         ctx.fillRect(i * tabW, 0, tabW, TAB_H);
       }
@@ -506,7 +516,7 @@ export function renderRichMenu(def: RichMenuDef): HTMLCanvasElement {
     const t = def.tiles[i];
     if (!t) return;
     if (!t.icon && !t.label.trim() && t.action.type === 'none') return; // 使わない枠は描かない
-    const isBig = def.template === 'promo' && i === 0;
+    const isBig = (def.template === 'promo' || def.template === 'promo_tall') && i === 0;
     ctx.fillStyle = isBig ? '#fff7dc' : col.tile;
     roundRect(ctx, r.x, r.y, r.w, r.h, 28);
     ctx.fill();
@@ -533,14 +543,15 @@ export function renderRichMenu(def: RichMenuDef): HTMLCanvasElement {
       }
       if (t.button) {
         const bw = Math.min(1100, innerW);
-        const bh = 170;
+        const bh = 190;
         // 説明が長いときはボタンを下にずらす（タイルの下端から 60px は空ける）
         const by = Math.min(Math.max(r.y + r.h * 0.77, y + 20), r.y + r.h - bh - 60);
         ctx.fillStyle = '#e0a800';
-        roundRect(ctx, cx - bw / 2, by, bw, bh, 85);
+        roundRect(ctx, cx - bw / 2, by, bw, bh, bh / 2);
         ctx.fill();
-        ctx.fillStyle = '#fff';
-        fitFont(ctx, t.button, bw - 100, 84, 56);
+        // 黄色の上の白文字は薄くて読みにくかったので、濃い茶色にして少し大きくする（2026-12-01）
+        ctx.fillStyle = '#3d2c00';
+        fitFont(ctx, t.button, bw - 100, 96, 56);
         ctx.textAlign = 'center';
         ctx.fillText(t.button, cx, by + bh / 2);
       }
@@ -558,6 +569,17 @@ export function renderRichMenu(def: RichMenuDef): HTMLCanvasElement {
       rows = wrapText(ctx, t.label, innerW);
     }
     const nLines = rows.length;
+    // 縦長の枠は、アイコンと文言をひとかたまりにして枠の真ん中に置く（高さの割合で置くと間があきすぎる）
+    if (r.h > r.w * 1.3) {
+      const tallIcon = 300;
+      const gap = 70;
+      const startY = r.y + (r.h - (tallIcon + gap + nLines * lineH)) / 2;
+      drawIcon(ctx, t.icon, cx, startY + tallIcon / 2, tallIcon, col.text);
+      ctx.fillStyle = col.text;
+      ctx.font = `bold ${fontPx}px ${FONT}`;
+      lines(ctx, rows, cx, startY + tallIcon + gap + lineH / 2, lineH);
+      return;
+    }
     const iconSize = nLines > 2 ? 200 : 230;
     const iconY = r.y + r.h * (nLines > 2 ? 0.26 : nLines > 1 ? 0.33 : 0.38);
     drawIcon(ctx, t.icon, cx, iconY, iconSize, col.text);

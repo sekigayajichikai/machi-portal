@@ -57,7 +57,9 @@ const blankTile = (): Tile => ({ icon: 'icon:pin', label: '', action: { type: 'u
 
 function defForTemplate(template: RichMenuDef['template'], base?: RichMenuDef): RichMenuDef {
   const n = TEMPLATES.find((t) => t.key === template)!.tiles;
-  const tiles = Array.from({ length: n }, (_, i) => base?.tiles[i] ?? blankTile());
+  // 大1＋小2 から 大1＋縦長1 に変えるときは、大枠と最後の枠（質問・問い合わせ）を残す（真ん中の「回覧板を見てみる」をやめる形）
+  const src = template === 'promo_tall' && base?.template === 'promo' && base.tiles.length >= 3 ? [base.tiles[0], base.tiles[2]] : (base?.tiles ?? []);
+  const tiles = Array.from({ length: n }, (_, i) => src[i] ?? blankTile());
   return { role: base?.role, name: base?.name ?? '新しいメニュー', chatBarText: base?.chatBarText ?? 'メニューを開く', template, colors: base?.colors ?? DEFAULT_COLORS, tabs: base?.tabs ?? null, tiles };
 }
 
@@ -502,7 +504,7 @@ export const RichMenuManager: React.FC = () => {
                   </div>
                   <div className="space-y-1">
                     <input value={t.label} onChange={(e) => updateTile(i, { label: e.target.value })} placeholder={`タイル${i + 1}の文言（改行で2行）`} className="w-full border border-slate-300 rounded px-2 py-1" />
-                    {def.template === 'promo' && i === 0 && (
+                    {(def.template === 'promo' || def.template === 'promo_tall') && i === 0 && (
                       <>
                         <input value={t.sub ?? ''} onChange={(e) => updateTile(i, { sub: e.target.value })} placeholder="説明（改行可）" className="w-full border border-slate-300 rounded px-2 py-1" />
                         <input value={t.button ?? ''} onChange={(e) => updateTile(i, { button: e.target.value })} placeholder="ボタン風の文言" className="w-full border border-slate-300 rounded px-2 py-1" />
