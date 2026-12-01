@@ -8,7 +8,7 @@
  * タブ … 上部15%に2つか3つのタブ。押すと別のメニュー（エイリアス）に切り替わる（richmenuswitch）
  *   組は4つ（TAB_PAIRS）: ホーム／マイメニュー（登録済みの全員）、
  *   利用登録／ホーム／問い合わせ（未登録の人向け。3タブ。2026-12-01）、地区長・班長向け／防災訓練（後回し）、
- *   ホーム／問い合わせ／登録のお願い（管理者＝DX委員向け。住民に説明するとき、登録済み・未登録の両方のメニューを見せられる。2026-12-01）
+ *   ホーム／マイメニュー／登録のお願い（管理者＝DX委員向け。住民に説明するとき、登録済み・未登録の両方のメニューを見せられる。2026-12-01。2枚目は同日に 問い合わせ → マイメニュー）
  *
  * 仕様: docs/リッチメニュー.md
  */
@@ -52,7 +52,7 @@ export const ROLE_GROUPS: Array<{ key: RoleGroup; label: string; note: string }>
   { key: 'registered', label: '利用登録済みの人に出る', note: 'ホーム｜マイメニュー の2タブ。「ホーム（1枚目）」を全員の既定にする' },
   { key: 'unregistered', label: '未登録の人に出る', note: '登録のお願い｜ホーム｜問い合わせ の3タブ。名簿GASが毎晩、未登録の人にだけ紐づける。全員の既定にはしない' },
   // 管理者（DX委員）は住民に説明する役なので、登録済みの人のメニューと、登録のお願いの両方を1つの組で見られるようにする（2026-12-01）
-  { key: 'admin', label: '管理者に出る', note: 'ホーム｜問い合わせ｜登録のお願い の3タブ。住民に説明するときに使う。1枚目を「管理者だけに反映」で紐づける。名簿GASはこの組に触らない' },
+  { key: 'admin', label: '管理者に出る', note: 'ホーム｜マイメニュー｜登録のお願い の3タブ。住民に説明するときに使う。1枚目を「管理者だけに反映」で紐づける。名簿GASはこの組に触らない' },
   // 予約: 中身と見せ方だけ先に作っておき、まだだれにも出さないメニュー（防災訓練。2026-12-01）。
   // 出す時期が来たら、LINE に反映して③で対象の人（班長・地区長）に紐づける。終わったら紐づけを外せば元のメニューに戻る
   { key: 'reserved', label: '予約（まだだれにも出していない）', note: '先に作っておくメニュー。「＋」で足したメニューもここに入る。出す時期が来たら、LINE に反映して手順Cで対象の人に紐づける。それまではだれにも出ない' },
@@ -65,7 +65,8 @@ export const ROLES: Array<{ key: MenuRole; group: RoleGroup; label: string; hint
   { key: 'normal_pre', group: 'unregistered', label: 'ホーム（登録前・2枚目）', hint: '登録のお願いの2枚目。未登録の人がタブで切り替えて見る。中身は登録済み向けの「ホーム」と同じ' },
   { key: 'inquiry_pre', group: 'unregistered', label: '問い合わせ（登録前・3枚目）', hint: '登録のお願いの3枚目。未登録の人がタブで切り替えて問い合わせる。タブが3つなので、登録済み向けの「問い合わせ」とは別に作る' },
   { key: 'admin_normal', group: 'admin', label: 'ホーム（管理者・1枚目）', hint: '管理者（DX委員）にだけ出す1枚目。手順Bの「管理者だけに反映」で紐づける。中身は「ホーム」と同じ' },
-  { key: 'admin_inquiry', group: 'admin', label: '問い合わせ（管理者・2枚目）', hint: '管理者向けの2枚目。中身は未登録の人の「問い合わせ（登録前）」と連結' },
+  // 役割の名前 admin_inquiry は、2枚目が「問い合わせ」だったころのまま（保存済みの行がこの名前なので変えない）。いまの中身はマイメニュー（2026-12-01）
+  { key: 'admin_inquiry', group: 'admin', label: 'マイメニュー（管理者・2枚目）', hint: '管理者向けの2枚目。中身は登録済みの人の「マイメニュー（2枚目）」と連結' },
   { key: 'admin_promo', group: 'admin', label: '登録のお願い（管理者・3枚目）', hint: '管理者向けの3枚目。中身は未登録の人の「登録のお願い」と連結' },
 ];
 
@@ -73,7 +74,8 @@ export const ROLES: Array<{ key: MenuRole; group: RoleGroup; label: string; hint
  * 連結（2026-12-01）: メニューの中身（タイル・レイアウト・色・下のバーの文言）は1か所で作り、
  * 同じ中身を使うメニューは、中身の元（ここの値の役割）といつも同じ内容にする。違うのは上のタブ（見せ方）だけ。
  *   ホーム（2026-12-01 に「通常」から呼び替え。住民に見える名前なので、スマホで見慣れた言葉にした） …… 登録済みの「ホーム（1枚目）」が元。未登録の人の2枚目・管理者の1枚目が同じ中身
- *   問い合わせ …… 未登録の人の3枚目が元。管理者の2枚目が同じ中身
+ *   マイメニュー …… 登録済みの「マイメニュー（2枚目）」が元。管理者の2枚目が同じ中身（2026-12-01。それまでは「問い合わせ」と連結）
+ *   問い合わせ …… 未登録の人の3枚目が元。同じ中身を使うメニューは、いまは無い
  *   登録のお願い …… 未登録の人の1枚目が元。管理者の3枚目が同じ中身
  * 元を保存・LINE に反映すると、管理画面（RichMenuManager の syncLinked）が同じ中身のメニューも保存・反映する。
  * 元でないメニューの画面では中身を直せない（直せるのはタブだけ）。手持ちの画像は連結しない（タブの帯が違うので自動生成にする）
@@ -81,7 +83,7 @@ export const ROLES: Array<{ key: MenuRole; group: RoleGroup; label: string; hint
 export const LINKED_SOURCE: Partial<Record<MenuRole, MenuRole>> = {
   normal_pre: 'normal',
   admin_normal: 'normal',
-  admin_inquiry: 'inquiry_pre',
+  admin_inquiry: 'normal_2',
   admin_promo: 'promo',
 };
 /** 中身の一覧（管理画面の「① 中身を作る」に並べる。role は中身の元の役割） */
@@ -105,8 +107,8 @@ export const TAB_PAIRS: Record<'normal' | 'bosai' | 'touroku' | 'admin', { label
   bosai: { labels: ['いつもの', '防災訓練'], aliases: ['menu-leader', 'menu-bosai'] },
   /** 利用登録 ⇄ ホーム（登録前） ⇄ 問い合わせ（登録前）（未登録の人に紐づける。2026-12-01 に3タブへ） */
   touroku: { labels: ['利用登録', 'ホーム', '問い合わせ'], aliases: ['menu-touroku', 'menu-normal-pre', 'menu-toiawase-pre'] },
-  /** ホーム ⇄ 問い合わせ ⇄ 登録のお願い（管理者＝DX委員に紐づける。名簿GAS の RICHMENU_ALIASES には入れない＝GAS は触らない） */
-  admin: { labels: ['ホーム', '問い合わせ', '登録のお願い'], aliases: ['menu-admin', 'menu-admin-2', 'menu-admin-3'] },
+  /** ホーム ⇄ マイメニュー ⇄ 登録のお願い（管理者＝DX委員に紐づける。名簿GAS の RICHMENU_ALIASES には入れない＝GAS は触らない） */
+  admin: { labels: ['ホーム', 'マイメニュー', '登録のお願い'], aliases: ['menu-admin', 'menu-admin-2', 'menu-admin-3'] },
 };
 
 /** 組から TabsDef を作る（配列は毎回コピーして、定義どうしで共有しない） */
@@ -117,13 +119,20 @@ function tabsOf(pair: { labels: string[]; aliases: string[] }, position: number)
 /**
  * 保存済みのタブ定義を、いまの組の形にそろえる。
  * 組のタブの数が増えたとき（未登録の人向けが2タブ → 3タブ）、古い2タブの定義のままだと3枚目へ行けないので、
- * 数が違うときだけ既定の文言・エイリアスに置き換える（何枚目かは役割で決まる）。数が同じなら手で直した文言を残す
+ * 数が違うときだけ既定の文言・エイリアスに置き換える（何枚目かは役割で決まる）。数が同じなら手で直した文言を残す。
+ * ただし、文言が「以前の既定」（RETIRED_TAB_LABELS）とまったく同じなら、手で直したものではないので、いまの既定に置き換える
  */
 export function upgradeTabs(role: MenuRole, tabs: TabsDef | null): TabsDef | null {
   if (!tabs) return null;
   const want = defaultTabsFor(role);
-  return tabs.labels.length === want.labels.length && tabs.aliases.length === want.aliases.length ? tabs : want;
+  const retired = RETIRED_TAB_LABELS.some((old) => old.length === tabs.labels.length && old.every((l, i) => l === tabs.labels[i]));
+  return !retired && tabs.labels.length === want.labels.length && tabs.aliases.length === want.aliases.length ? tabs : want;
 }
+
+/** 以前の既定のタブの文言。保存済みのメニューがこの並びのままなら、開いたときにいまの既定へ置き換える */
+const RETIRED_TAB_LABELS: string[][] = [
+  ['ホーム', '問い合わせ', '登録のお願い'], // 管理者の組。2026-12-01 に2枚目を「マイメニュー」へ
+];
 
 /** 役割ごとの、「上にタブを付ける」をオンにしたときの既定（どの組の何枚目か） */
 export function defaultTabsFor(role: MenuRole): TabsDef {
@@ -328,7 +337,7 @@ export const SAMPLE_DEFS: Record<string, RichMenuDef> = {
       { icon: 'icon:message-circle-question-mark', label: '登録について\n質問する', action: { type: 'message', text: '利用登録に関するお問い合わせ' } },
     ],
   },
-  // ---- 管理者（DX委員）向けの3タブ: ホーム｜問い合わせ｜登録のお願い。中身は住民に出ているものと同じにして、説明に使う ----
+  // ---- 管理者（DX委員）向けの3タブ: ホーム｜マイメニュー｜登録のお願い。中身は住民に出ているものと同じにして、説明に使う ----
   admin_normal: {
     role: 'admin_normal',
     name: '通常（管理者）',
@@ -340,12 +349,16 @@ export const SAMPLE_DEFS: Record<string, RichMenuDef> = {
   },
   admin_inquiry: {
     role: 'admin_inquiry',
-    name: '問い合わせ（管理者）',
+    name: 'マイメニュー（管理者）',
     chatBarText: 'メニューを開く',
     template: 'grid3x2',
     colors: DEFAULT_COLORS,
     tabs: tabsOf(TAB_PAIRS.admin, 1),
-    tiles: [{ icon: 'icon:circle-question-mark', label: 'お問い合わせ', action: { type: 'message', text: 'お問い合わせ' } }],
+    // 登録済みの人の「マイメニュー（2枚目）」と同じ中身（保存済みの元があれば、開くたびにそちらで作り直す）
+    tiles: [
+      { icon: 'icon:user', label: 'マイページ', action: { type: 'uri', uri: 'https://liff.line.me/2009265243-QfQURcn1' } },
+      { icon: 'icon:circle-question-mark', label: 'お問い合わせ', action: { type: 'message', text: 'お問い合わせ' } },
+    ],
   },
   admin_promo: {
     role: 'admin_promo',
