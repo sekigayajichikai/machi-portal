@@ -1,3 +1,4 @@
+import { articleKeyFromPath } from '@/lib/issueLink';
 import React, { useState } from 'react';
 import CircularsView from '@/components/public/CircularsView';
 import ReportsView from '@/components/public/ReportsView';
@@ -24,7 +25,8 @@ export default function PublicPage() {
   // （予定の詳細＋リンク記事＋出典PDFを1ページで見せる）
   const eventCardId = params.get('event') || undefined;
   // 記事の個別URL: /?article=<記事ID>。一押しが記事由来のとき、週次配信から記事へ直接飛ぶ先
-  const articleId = params.get('article') || undefined;
+  // 短い形 /a/<ID の先頭8文字>（LINE の「回覧板のお知らせ」の「記事を読む」。2026-12-01）も同じページを開く
+  const articleId = params.get('article') || articleKeyFromPath(window.location.pathname) || undefined;
 
   const tabClass = (active: boolean, activeColor: string) =>
     `flex-1 py-3 px-1 text-xs sm:text-sm font-bold transition border-b-2 whitespace-nowrap ${
