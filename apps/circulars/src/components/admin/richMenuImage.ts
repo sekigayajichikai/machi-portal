@@ -460,8 +460,29 @@ export function buildAreas(def: RichMenuDef): Area[] {
   return areas;
 }
 
-/** LINE の「リッチメニューを作る」に渡す JSON */
+/**
+ * LINE に渡す前の点検。押したときの動きが空のボタンがあると、LINE は
+ * 「areas[6].action.text: must be non-empty text」のような英語で断る（2026-12-01）。
+ * どのボタンのことか分かる文で返す。問題が無ければ空の配列
+ */
+export function richMenuProblems(def: RichMenuDef): string[] {
+  const out: string[] = [];
+  tileRects(def).forEach((_r, i) => {
+    const t = def.tiles[i];
+    if (!t || t.action.type === 'none') return;
+    const name = `${i + 1}番目のボタン「${t.label.replace(/\n/g, '') || '（名前なし）'}」`;
+    if (t.action.type === 'message' && !t.action.text.trim()) out.push(`${name}の「送る文」が空です`);
+    if (t.action.type === 'uri' && !t.action.uri.trim()) out.push(`${name}の「開くリンク」が空です`);
+  });
+  return out;
+}
+
+/** LINE の「リッチメニューを作る」に渡す JSON。動きが空のボタンがあれば、送らずにエラーにする */
 export function buildRichMenuObject(def: RichMenuDef) {
+  const problems = richMenuProblems(def);
+  if (problems.length > 0) {
+    throw new Error(`「${def.name}」は LINE に反映できません。${problems.join('。')}。文やリンクを入れるか、動きを「なし」にしてください。`);
+  }
   return {
     size: { width: RM_W, height: RM_H },
     selected: true,

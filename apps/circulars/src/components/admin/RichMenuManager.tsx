@@ -451,8 +451,10 @@ export const RichMenuManager: React.FC = () => {
   const registerToLine = async (): Promise<SavedRichMenu> => {
     setBusy('register');
     try {
+      // 動きが空のボタンが無いかは、保存や LINE への送信より先に確かめる（あればここでエラーになる）
+      const menu = buildRichMenuObject(def);
       const row = await save(false);
-      const created = await richMenuApi<{ richMenuId: string }>('create', { menu: buildRichMenuObject(def) });
+      const created = await richMenuApi<{ richMenuId: string }>('create', { menu });
       const richMenuId = created.line.richMenuId;
       const blob = await imageBlob();
       await richMenuApi('upload_image', { richMenuId, contentType: blob.type, base64: await blobToBase64(blob) });
@@ -1015,7 +1017,7 @@ export const RichMenuManager: React.FC = () => {
                 ))}
               </select>
               <button
-                onClick={() => withLine('test', async () => { await richMenuApi('link_users', { richMenuId: lineId, userIds: [recipient!.line_user_id] }); showToast(`さんのLINEに反映しました。トーク画面を開き直して確認してください`); })}
+                onClick={() => withLine('test', async () => { await richMenuApi('link_users', { richMenuId: lineId, userIds: [recipient!.line_user_id] }); showToast(`${recipient!.name}さんのLINEに反映しました。トーク画面を開き直して確認してください`); })}
                 disabled={!!busy || !lineId || !recipient}
                 className="flex items-center gap-1 px-3 py-2 text-sm font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
                 title="選んだ人にだけ紐づけます"
@@ -1023,7 +1025,7 @@ export const RichMenuManager: React.FC = () => {
                 {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : <UserCheck size={14} />} この人だけに反映
               </button>
               <button
-                onClick={() => withLine('untest', async () => { await richMenuApi('unlink_users', { userIds: [recipient!.line_user_id] }); showToast(`さんの紐づけを解除しました（既定に戻ります）`); })}
+                onClick={() => withLine('untest', async () => { await richMenuApi('unlink_users', { userIds: [recipient!.line_user_id] }); showToast(`${recipient!.name}さんの紐づけを解除しました（既定に戻ります）`); })}
                 disabled={!!busy || !recipient}
                 className="px-3 py-2 text-sm text-slate-600 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 disabled:opacity-50"
               >
