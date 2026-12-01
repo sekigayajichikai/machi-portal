@@ -76,9 +76,9 @@ const COLOR_PRESETS: Array<{ key: string; label: string; colors: RichMenuDef['co
  * ❷ の段の名札（だれに出すか）と、その下の一言。色は段ごとに変える（白黒でも名前で分かる）
  */
 const GROUP_TAGS: Record<string, { name: string; cls: string; note: string }> = {
-  registered: { name: '登録済みの人', cls: 'bg-emerald-100 text-emerald-900', note: '1枚目「ホーム」を全員の既定にする' },
-  unregistered: { name: '未登録の人', cls: 'bg-amber-100 text-amber-900', note: '名簿GASが毎日、未登録の人にだけ紐づける（全員の既定にはしない）' },
-  admin: { name: '管理者', cls: 'bg-indigo-100 text-indigo-900', note: '住民に説明するときに使う。1枚目を「管理者だけに反映」で紐づける' },
+  registered: { name: '登録済みの人', cls: 'bg-emerald-100 text-emerald-900', note: '個別に紐づけていない人、全員に出す（全員の既定）' },
+  unregistered: { name: '未登録の人', cls: 'bg-amber-100 text-amber-900', note: '名簿GASが、未登録の人に1人ずつ紐づける。1人ずつの紐づけは、全員の既定より優先して出る' },
+  admin: { name: '管理者', cls: 'bg-indigo-100 text-indigo-900', note: '「管理者だけに反映」で、管理者に1人ずつ紐づける。全員の既定より優先して出る（住民に説明するときに使う）' },
   reserved: { name: '予約', cls: 'bg-slate-200 text-slate-800', note: 'まだだれにも出していない。出す時期が来たら、LINE に反映して「出す相手を決める」で対象の人に紐づける' },
 };
 
@@ -642,6 +642,20 @@ export const RichMenuManager: React.FC = () => {
           .filter((x) => x.why);
   const pendingAll = savedLoaded ? ROLE_GROUPS.flatMap((g) => pendingIn(g.key).map((x) => ({ ...x, group: GROUP_TAGS[g.key].name }))) : [];
   const currentGroup = allRoles.find((r) => r.key === role)?.group ?? '';
+  /** 登録済みの人の1枚目「ホーム」の、LINE 上の ID と、それがいま全員の既定か */
+  const homeLineId = (role === 'normal' ? lineId : savedFor('normal')?.line_rich_menu_id) ?? null;
+  const homeIsDefault = !!homeLineId && defaultId === homeLineId;
+  /** 「ホーム」を全員の既定にする。組に反映できていないメニューがあれば止める（タブで切り替えた先が古いままになる） */
+  const makeHomeDefault = async () => {
+    if (!homeLineId) return;
+    const p = pendingIn('registered');
+    if (p.length) {
+      showError(`「登録済みの人」の組に、LINE に反映できていないメニューがあります（${p.map((x) => x.label).join('、')}）。先に反映してください`);
+      return;
+    }
+    if (!(await appConfirm({ title: '友だち全員の既定メニューにしますか？', message: '「ホーム → マイメニュー」が、1人ずつ紐づけていない友だち全員に、すぐ出ます。\n未登録の人・管理者など、1人ずつ紐づけてある人は変わりません。\n戻すときは、下の一覧の「既定を解除」を押します。', confirmLabel: '全員の既定にする' }))) return;
+    await withLine('default', async () => { await richMenuApi('set_default', { richMenuId: homeLineId }); showToast('全員の既定メニューにしました'); });
+  };
   /** ❷ で一度に反映する枚数（予約の段は1枚ずつ） */
   const groupSize = currentGroup === 'reserved' ? 1 : allRoles.filter((r) => r.group === currentGroup).length;
   /** 人に紐づける前の点検: 同じ組に反映できていないメニューがあれば、エラーで知らせて止める（タブで切り替えた先が古いままになるため） */
@@ -1074,6 +1088,24 @@ export const RichMenuManager: React.FC = () => {
                     })}
                   </div>
                   <p className="mt-1 text-sm text-slate-500">{tag.note}</p>
+                  {/* 登録済みの人の段: 実際に全員の既定になっているかと、するボタン（LINE の実際の状態を出す。予定の説明だけだと食い違いに気づけない） */}
+                  {g.key === 'registered' && !lineLoading && (homeIsDefault ? (
+                    <p className="mt-1 text-sm font-bold text-emerald-700">★ いま、全員の既定になっています</p>
+                  ) : (
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-bold text-amber-800">
+                        ⚠ まだ全員には出ていません（いま出ているのは、{defaultManagedElsewhere ? 'LINE公式アカウントの管理画面で作ったメニュー' : defaultId ? '別のメニュー' : '既定なし＝メニューなし'}）
+                      </p>
+                      <button
+                        onClick={makeHomeDefault}
+                        disabled={!!busy || !homeLineId}
+                        className="flex items-center gap-1 px-3 py-1.5 text-sm font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
+                        title={homeLineId ? '押すと確認が出ます' : '先に「ホーム」を LINE に反映してください'}
+                      >
+                        {busy === 'default' ? <Loader2 size={14} className="animate-spin" /> : <Star size={14} />} 全員の既定にする
+                      </button>
+                    </div>
+                  ))}
                 </div>
               </div>
             );
@@ -1279,21 +1311,9 @@ export const RichMenuManager: React.FC = () => {
                 </button>
               </div>
             </div>
-              {/* 「全員の既定にする」は登録済み向けの1枚目「通常」だけ。他の役割では押せないようにし、代わりに届き方を書く（2026-11-01） */}
+              {/* 「全員の既定にする」は、上の「登録済みの人」の段に移した（下に埋もれて見つからなかった。2026-12-01）。ここには、ほかのメニューの届き方だけを書く */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                {role === 'normal' ? (
-                  <button
-                    onClick={async () => {
-                      if (!lineId) return;
-                      if (!(await appConfirm({ title: '友だち全員の既定メニューにしますか？', message: `「${def.name}」が、個別に紐づけていない全員に表示されます。`, confirmLabel: '全員の既定にする' }))) return;
-                      await withLine('default', async () => { await richMenuApi('set_default', { richMenuId: lineId }); showToast('全員の既定メニューにしました'); });
-                    }}
-                    disabled={!!busy || !lineId}
-                    className="flex items-center gap-1 px-3 py-2 text-sm font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
-                  >
-                    {busy === 'default' ? <Loader2 size={14} className="animate-spin" /> : <Star size={14} />} 全員の既定にする
-                  </button>
-                ) : (
+                {role === 'normal' ? null : (
                   <span className="text-sm text-slate-600">
                     {role === 'normal_2'
                       ? '2枚目は「全員の既定」にしません。1枚目「ホーム」を既定にすると、タブで切り替えて見られます。'
