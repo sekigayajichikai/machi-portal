@@ -502,8 +502,8 @@ export const RichMenuManager: React.FC = () => {
       </div>
 
       {/* ❶ 中身を作る: メニュー1枚の中身（タイル・レイアウト・色）は1か所で直す。同じ中身を使うメニューに自動で入る。ここは保存だけ（LINE は変わらない） */}
-      <section id="rm-content-top" className="bg-white rounded-2xl shadow border border-teal-200 overflow-hidden scroll-mt-4">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-teal-600 text-white px-6 py-3">
+      <section id="rm-content-top" className="bg-white rounded-2xl shadow border border-teal-200 scroll-mt-4">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-teal-600 text-white px-6 py-3 rounded-t-2xl">
           <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white text-teal-700 text-lg font-black">1</span>
           <h3 className="text-lg font-bold">中身を作る</h3>
           <span className="text-xs text-teal-50">メニュー1枚ごとに、ボタンの文言・行き先・色を直します。直した内容は、そのメニューを使っているところ全部に入ります</span>
@@ -674,8 +674,9 @@ export const RichMenuManager: React.FC = () => {
             </fieldset>
           </div>
 
-          {/* プレビューと操作 */}
-          <div className="space-y-3">
+          {/* できあがりの画像と保存。広い画面では右に固定して、左の編集欄を下へ進めても見えたままにする（2026-12-01）。
+              狭い画面では、編集欄の下に続けて出す */}
+          <div className="space-y-3 lg:sticky lg:top-4 lg:self-start">
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-bold text-slate-500">
@@ -690,8 +691,8 @@ export const RichMenuManager: React.FC = () => {
                   <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => setCustomImage(e.target.files?.[0] ?? null)} />
                 </label>
               </div>
-              {/* できあがりの画像は、欄の幅の 2/3 で出す（幅いっぱいだと大きすぎて、編集欄と見比べにくかった。2026-12-01） */}
-              <div className="relative w-2/3 mx-auto">
+              {/* 右に固定した列（カードの半分の幅）いっぱいに出す。画面が狭くて1列になるときだけ、大きくなりすぎないよう 2/3 にする */}
+              <div className="relative w-2/3 mx-auto lg:w-full">
                 <canvas ref={canvasRef} className="w-full rounded-lg border border-slate-200" />
                 {!savedLoaded && (
                   <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-400">
@@ -722,7 +723,7 @@ export const RichMenuManager: React.FC = () => {
                   </button>
                 </p>
               ) : null}
-              <div className="mt-2 w-2/3 mx-auto bg-[#c9a7e6] text-center text-xs py-1.5 rounded text-slate-700">{def.chatBarText || 'メニュー'} ▾</div>
+              <div className="mt-2 w-2/3 mx-auto lg:w-full bg-[#c9a7e6] text-center text-xs py-1.5 rounded text-slate-700">{def.chatBarText || 'メニュー'} ▾</div>
             </div>
 
             {/* ❶ では保存だけ。LINE に出すのは ❷ の手順A（直した直後に住民のメニューが変わらないように。2026-12-01） */}
@@ -742,8 +743,8 @@ export const RichMenuManager: React.FC = () => {
       </section>
 
       {/* ❷ 対象ごとのリッチメニュー構成: 「誰に出るか」の段ごとに、どのメニューをどの順のタブで出すか。選んだメニューの タブの文言・LINE への反映・確かめる・出す相手 をここで行う */}
-      <section className="bg-white rounded-2xl shadow border border-indigo-200 overflow-hidden">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-indigo-600 text-white px-6 py-3">
+      <section className="bg-white rounded-2xl shadow border border-indigo-200">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-indigo-600 text-white px-6 py-3 rounded-t-2xl">
           <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white text-indigo-700 text-lg font-black">2</span>
           <h3 className="text-lg font-bold">対象ごとのリッチメニュー構成</h3>
           <span className="text-xs text-indigo-50">出す相手ごとに、どのメニューを、どの順のタブで出すかを決めます。メニューを押すと、下でタブの文言・LINE への反映・紐づけができます</span>

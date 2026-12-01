@@ -612,6 +612,10 @@ export function renderRichMenu(def: RichMenuDef): HTMLCanvasElement {
         ctx.clip();
         roundRect(ctx, i * tabW, 0, tabW, TAB_H + 80, 40);
         ctx.fill();
+        // 画像の端に接する角は丸めない（左端のタブの左上・右端のタブの右上）。
+        // 丸めると、角の外に下地の濃い色が三角に見えた（2026-12-01）。となりのタブとの間の角だけ丸く残す
+        if (i === 0) ctx.fillRect(0, 0, 40, 40);
+        if (i === def.tabs!.labels.length - 1) ctx.fillRect((i + 1) * tabW - 40, 0, 40, 40);
         ctx.restore();
       } else {
         ctx.fillRect(i * tabW, 0, tabW, TAB_H);
