@@ -690,7 +690,8 @@ export const RichMenuManager: React.FC = () => {
                   <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => setCustomImage(e.target.files?.[0] ?? null)} />
                 </label>
               </div>
-              <div className="relative">
+              {/* できあがりの画像は、欄の幅の 2/3 で出す（幅いっぱいだと大きすぎて、編集欄と見比べにくかった。2026-12-01） */}
+              <div className="relative w-2/3 mx-auto">
                 <canvas ref={canvasRef} className="w-full rounded-lg border border-slate-200" />
                 {!savedLoaded && (
                   <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-400">
@@ -721,7 +722,7 @@ export const RichMenuManager: React.FC = () => {
                   </button>
                 </p>
               ) : null}
-              <div className="mt-2 bg-[#c9a7e6] text-center text-xs py-1.5 rounded text-slate-700">{def.chatBarText || 'メニュー'} ▾</div>
+              <div className="mt-2 w-2/3 mx-auto bg-[#c9a7e6] text-center text-xs py-1.5 rounded text-slate-700">{def.chatBarText || 'メニュー'} ▾</div>
             </div>
 
             {/* ❶ では保存だけ。LINE に出すのは ❷ の手順A（直した直後に住民のメニューが変わらないように。2026-12-01） */}

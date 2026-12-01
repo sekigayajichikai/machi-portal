@@ -32,6 +32,9 @@
  *   LINE の検証 API（validate/reply）にかけて JSON で返す（BUS_TEST_USER_IDS の人のイベントだけ受け付ける）。
  *   ヘッダー x-test-forward: 1 なら GAS への受け渡しも試す（GAS の応答を待って返す）。
  *
+ * テストの相手の ID の一覧: POST ?op=test_recipients（ヘッダー x-sync-secret）
+ *   { ids: string[] }。名簿GAS が、利用登録フォームの見本モードにする人を知るために読む（10分おき）。
+ *
  * 必要なシークレット: LINE_CHANNEL_SECRET / LINE_CHANNEL_ACCESS_TOKEN / GAS_WEBHOOK_URL / BUS_SYNC_SECRET
  *                   / BUS_EDGE_MODE / BUS_TEST_USER_IDS（任意）/ WEBHOOK_TEST_SECRET（試験のときだけ）
  *   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY は自動で入る。
@@ -585,6 +588,20 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, ...(await setUserSettingFirst(JSON.parse(raw))) });
     } catch (e) {
       console.error('user_setting', e);
+      return json({ ok: false, error: String(e) }, 500);
+    }
+  }
+
+  // テストの相手（管理画面のマスタ。line_test_recipients）の ID の一覧を、名簿GAS に渡す（個人だけ）。
+  // 利用登録フォームの見本モード（テストの相手が開くと、登録済みでも初回の画面を出して送信しない。2026-12-01）の判定に使う
+  if (url.searchParams.get('op') === 'test_recipients') {
+    const secret = env('BUS_SYNC_SECRET');
+    if (!secret || !safeEqual(req.headers.get('x-sync-secret') ?? '', secret)) return json({ error: 'forbidden' }, 403);
+    try {
+      const rows = (await db('line_test_recipients?select=line_user_id')) as Array<{ line_user_id: string }>;
+      return json({ ok: true, ids: rows.map((r) => r.line_user_id).filter((id) => /^U[0-9a-f]{32}$/.test(id)) });
+    } catch (e) {
+      console.error('test_recipients', e);
       return json({ ok: false, error: String(e) }, 500);
     }
   }
