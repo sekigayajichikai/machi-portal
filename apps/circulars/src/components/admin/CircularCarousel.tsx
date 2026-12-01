@@ -176,7 +176,9 @@ export const CircularCarousel: React.FC = () => {
     persist({ urls, order: nextOrder });
   };
   const pickedIds = useMemo(() => new Set(picked.map((a) => a.id)), [picked]);
-  const messages = useMemo(() => (issue ? buildCircularMessages(issue.title, issue.id, intro, lead, items, notes) : []), [issue, intro, lead, items, notes]);
+  /** 号のページのリンク（短い形 /k/2026-12。同じ年月の号がほかにあるときは /?issue=<ID>） */
+  const issueLink = useMemo(() => (issue ? issueUrl(issue, issues) : siteUrl()), [issue, issues]);
+  const messages = useMemo(() => (issue ? buildCircularMessages(issue.title, issueLink, intro, lead, items, notes) : []), [issue, issueLink, intro, lead, items, notes]);
   /** 一覧は、載る記事を先に（載る順）、そのあとに載らない記事 */
   const listed = useMemo(() => [...picked, ...articles.filter((a) => !pickedIds.has(a.id))], [picked, articles, pickedIds]);
 
@@ -475,7 +477,7 @@ export const CircularCarousel: React.FC = () => {
             <div className="max-w-[85%] rounded-2xl bg-white px-3 py-2 text-sm whitespace-pre-wrap break-words">
               {intro.trim()}
               {'\n'}
-              <span className="text-blue-600 underline break-all">{issue ? issueUrl(issue.id) : siteUrl()}</span>
+              <span className="text-blue-600 underline break-all">{issueLink}</span>
               {items.length > 0 && `\n${[lead.trim(), SWIPE_NOTE].filter(Boolean).join('\n')}`}
             </div>
             {/* カルーセル（横にめくる） */}

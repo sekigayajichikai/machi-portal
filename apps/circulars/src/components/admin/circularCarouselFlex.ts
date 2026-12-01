@@ -13,6 +13,7 @@
 
 import type { Article, LineMessage } from '@cc-saas/shared';
 import { siteUrl } from './weeklyDigestCore';
+import { issuePath } from '@/lib/issueLink';
 
 /** 重要度の順に載せる件数（☆とは別に） */
 export const CAROUSEL_BY_PRIORITY = 5;
@@ -192,8 +193,11 @@ function articleBubble(a: Article, noteOverride?: string): Record<string, unknow
   };
 }
 
-/** 号のページ（/?issue=<号ID>。公開側の CircularsView がこの号を最初に開く） */
-export const issueUrl = (issueId: string): string => `${siteUrl()}/?issue=${issueId}`;
+/**
+ * 号のページ。短い形（/k/2026-12）にできる号はそれ、できなければ /?issue=<号ID>（lib/issueLink.ts）。
+ * 公開側の CircularsView が、どちらの形でもこの号を最初に開く。others は同じ年月の号が無いかを確かめる一覧
+ */
+export const issueUrl = (issue: { id: string; title: string }, others: { id: string; title: string }[] = []): string => `${siteUrl()}${issuePath(issue, others)}`;
 
 /** 号に付いている PDF（チラシ・おたよりなど。newsletters.source_pdf_urls の1件） */
 export interface IssuePdf {
@@ -300,7 +304,7 @@ export function orderItems(base: CarouselItem[], order: string[]): CarouselItem[
 }
 
 /** 最後のカード: 「回覧板を全部見る」（この号のページ。前の号は、開いた先のページの上で選べる） */
-function allBubble(issueTitle: string, issueId: string): Record<string, unknown> {
+function allBubble(issueTitle: string, issueLink: string): Record<string, unknown> {
   return {
     type: 'bubble',
     size: 'kilo',
@@ -319,7 +323,7 @@ function allBubble(issueTitle: string, issueId: string): Record<string, unknown>
       layout: 'vertical',
       spacing: 'sm',
       contents: [
-        { type: 'button', style: 'primary', color: '#1f8f8f', height: 'sm', action: { type: 'uri', label: '回覧板を全部見る', uri: issueUrl(issueId) } },
+        { type: 'button', style: 'primary', color: '#1f8f8f', height: 'sm', action: { type: 'uri', label: '回覧板を全部見る', uri: issueLink } },
       ],
     },
   };
@@ -331,14 +335,14 @@ function allBubble(issueTitle: string, issueId: string): Record<string, unknown>
  * 文の並び（2026-12-01）: 最初の文 → 号のページの URL → カードへの一言 → 「（カードは横にめくれます）」
  * カードが無いときは、最初の文と URL だけ
  */
-export function buildCircularMessages(issueTitle: string, issueId: string, intro: string, lead: string, items: CarouselItem[], notes: Record<string, string> = {}): LineMessage[] {
+export function buildCircularMessages(issueTitle: string, issueLink: string, intro: string, lead: string, items: CarouselItem[], notes: Record<string, string> = {}): LineMessage[] {
   const tail = items.length > 0 ? [lead.trim(), SWIPE_NOTE].filter(Boolean) : [];
-  const msgs: LineMessage[] = [{ type: 'text', text: [intro.trim(), issueUrl(issueId), ...tail].join('\n') }];
+  const msgs: LineMessage[] = [{ type: 'text', text: [intro.trim(), issueLink, ...tail].join('\n') }];
   if (items.length > 0) {
     msgs.push({
       type: 'flex',
       altText: `${issueTitle}の回覧板を公開しました`,
-      contents: { type: 'carousel', contents: [...items.map((it) => (it.kind === 'article' ? articleBubble(it.article, notes[itemKey(it)]) : pdfBubble(it.pdf, notes[itemKey(it)]))), allBubble(issueTitle, issueId)] },
+      contents: { type: 'carousel', contents: [...items.map((it) => (it.kind === 'article' ? articleBubble(it.article, notes[itemKey(it)]) : pdfBubble(it.pdf, notes[itemKey(it)]))), allBubble(issueTitle, issueLink)] },
     });
   }
   return msgs;
