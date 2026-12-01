@@ -343,7 +343,7 @@ export const RichMenuManager: React.FC = () => {
     if (!row.line_rich_menu_id) return { label: '保存済み', cls: 'bg-slate-100 text-slate-600' };
     if (roleOutdated(r)) return { label: '⚠ LINE は古い', cls: 'bg-red-100 text-red-800' };
     if (defaultId && row.line_rich_menu_id === defaultId) return { label: '★ 既定', cls: 'bg-amber-100 text-amber-800' };
-    return { label: 'LINE登録済み', cls: 'bg-emerald-50 text-emerald-700' };
+    return { label: '✓', cls: 'bg-emerald-100 text-emerald-700' };
   };
 
   /** 画像 Blob（手持ちの画像 ＞ Storage に保存した画像 ＞ 自動生成） */
@@ -1030,6 +1030,11 @@ export const RichMenuManager: React.FC = () => {
         )}
         {/* 段ごとに、左に色付きの名札（だれに出すか）、右にメニューをタブの並び順で「→」でつないで出す（2026-12-01。
             人のマーク＋「〜に出る」の見出しは読みにくかった）。ボタンの名前は中身の名前だけ（何枚目かは並びで分かる） */}
+        {/* 札の凡例。「LINE登録済み」は ✓ だけにして、意味は右上にまとめる（ボタンが長くなるため。2026-12-01） */}
+        <p className="mb-2 flex flex-wrap justify-end gap-x-4 gap-y-1 text-sm text-slate-600">
+          <span><span className="font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">✓</span> LINE に登録済み</span>
+          <span><span className="font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-800">⚠ LINE は古い</span> 反映が要る</span>
+        </p>
         <div className="space-y-2">
           {ROLE_GROUPS.map((g) => {
             const activeGroup = allRoles.find((r) => r.key === role)?.group === g.key;
@@ -1062,7 +1067,7 @@ export const RichMenuManager: React.FC = () => {
                             className={`flex items-center gap-2 px-3 py-2 text-base font-bold rounded-lg border transition ${active ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'}`}
                           >
                             {contentPages.find((c) => c.role === (LINKED_SOURCE[r.key] ?? r.key))?.label ?? r.label}
-                            <span className={`text-sm font-bold px-1.5 py-0.5 rounded ${active ? 'bg-white/90 text-indigo-800' : badge.cls}`}>{badge.label}</span>
+                            <span className={`text-sm font-bold px-1.5 py-0.5 rounded ${active ? 'bg-white/90 text-indigo-800' : badge.cls}`} title={badge.label === '✓' ? 'LINE に登録済み' : undefined}>{badge.label}</span>
                           </button>
                         </React.Fragment>
                       );
