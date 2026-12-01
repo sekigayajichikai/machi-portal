@@ -253,6 +253,22 @@ export async function getArticleById(articleId: string): Promise<Article | null>
     throw new Error('Supabase未接続です。環境変数を確認してください。');
   }
 
+  // 短い形（ID の先頭8文字。/a/<8文字> のリンク用。2026-12-01）: その8文字で始まる記事を探し、1件に決まるときだけ返す
+  if (/^[0-9a-f]{8}$/i.test(articleId)) {
+    const p = articleId.toLowerCase();
+    const { data: rows, error: shortError } = await supabase
+      .from('articles')
+      .select('*')
+      .gte('id', `${p}-0000-0000-0000-000000000000`)
+      .lte('id', `${p}-ffff-ffff-ffff-ffffffffffff`)
+      .limit(2);
+    if (shortError) {
+      console.error('❌ 記事取得エラー:', shortError);
+      throw shortError;
+    }
+    return rows && rows.length === 1 ? rows[0] : null;
+  }
+
   const { data, error } = await supabase
     .from('articles')
     .select('*')

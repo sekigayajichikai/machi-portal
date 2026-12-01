@@ -13,7 +13,7 @@
 
 import type { Article, LineMessage } from '@cc-saas/shared';
 import { siteUrl } from './weeklyDigestCore';
-import { issuePath } from '@/lib/issueLink';
+import { issuePath, articlePath, pdfPath } from '@/lib/issueLink';
 
 /** 重要度の順に載せる件数（☆とは別に） */
 export const CAROUSEL_BY_PRIORITY = 5;
@@ -133,8 +133,14 @@ export function plainContent(a: Article): string {
  */
 export const cardNoteFor = (a: Article): string => (a.brief || a.summary || '').trim();
 
-/** 記事の個別ページ（ポータル） */
-export const articleUrl = (a: Article): string => `${siteUrl()}/?article=${a.id}`;
+/** 記事の個別ページ（ポータル）。短い形 /a/<ID の先頭8文字>（lib/issueLink.ts） */
+export const articleUrl = (a: Article): string => `${siteUrl()}${articlePath(a.id)}`;
+
+/** PDF（チラシ）のリンク。短い形 /p/<年>/<月>/<ファイル名> にできるものはそれ、できなければ元の URL */
+export const pdfLinkUrl = (url: string): string => {
+  const path = pdfPath(url);
+  return path ? `${siteUrl()}${path}` : url;
+};
 
 /** URL の下に小さく添える一言（カードがあるときだけ。LINE の文は文字の大きさを変えられないので、かっこ書きで控えめにする） */
 export const SWIPE_NOTE = '（カードは横にめくれます）';
@@ -238,7 +244,7 @@ function pdfBubble(p: IssuePdf, noteOverride?: string): Record<string, unknown> 
   const size = boxTextSize(p.label);
   const note = (noteOverride ?? p.publisher).trim();
   const hero = p.thumbnail
-    ? { type: 'image', url: p.thumbnail, size: 'full', aspectRatio: '3:4', aspectMode: 'cover', action: { type: 'uri', uri: p.url } }
+    ? { type: 'image', url: p.thumbnail, size: 'full', aspectRatio: '3:4', aspectMode: 'cover', action: { type: 'uri', uri: pdfLinkUrl(p.url) } }
     : {
         type: 'box',
         layout: 'vertical',
@@ -248,7 +254,7 @@ function pdfBubble(p: IssuePdf, noteOverride?: string): Record<string, unknown> 
         alignItems: 'center',
         paddingAll: 'lg',
         spacing: 'sm',
-        action: { type: 'uri', uri: p.url },
+        action: { type: 'uri', uri: pdfLinkUrl(p.url) },
         contents: [
           { type: 'text', text: '📄', size: '3xl', align: 'center' },
           { type: 'text', text: p.label, color: '#ffffff', weight: 'bold', size: size.flex, wrap: true, maxLines: 3, align: 'center' },
@@ -270,7 +276,7 @@ function pdfBubble(p: IssuePdf, noteOverride?: string): Record<string, unknown> 
     footer: {
       type: 'box',
       layout: 'vertical',
-      contents: [{ type: 'button', style: 'primary', color: '#1f8f8f', height: 'sm', action: { type: 'uri', label: 'チラシを見る', uri: p.url } }],
+      contents: [{ type: 'button', style: 'primary', color: '#1f8f8f', height: 'sm', action: { type: 'uri', label: 'チラシを見る', uri: pdfLinkUrl(p.url) } }],
     },
   };
 }
