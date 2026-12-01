@@ -135,6 +135,13 @@ const CircularsView: React.FC<CircularsViewProps> = ({ isSimpleMode, previewNews
           data = previewed && !published.some((n) => n.id === previewed.id)
             ? [{ article_count: 0, ...(previewed as Newsletter) } as NewsletterRow, ...published]
             : published;
+        } else if (previewNewsletterId) {
+          // 公開プレビュー（管理者が /?preview=<号ID> で開く）: 見ている下書きの号も一覧に入れる。
+          // 入れないと、号の選択に下書きの号が無く、別の号（いちばん新しい公開済み）の名前が出てしまう（2026-12-01）。
+          // 下書きはログインしている管理者にしか読めないので、読めなければ公開済みだけにする
+          const [published, all] = await Promise.all([getNewsletters('published'), getNewsletters().catch(() => [] as NewsletterRow[])]);
+          const previewed = all.find((n) => n.id === previewNewsletterId);
+          data = previewed && !published.some((n) => n.id === previewed.id) ? [previewed, ...published] : published;
         } else {
           data = await getNewsletters('published');
         }
@@ -147,7 +154,9 @@ const CircularsView: React.FC<CircularsViewProps> = ({ isSimpleMode, previewNews
         } else if (filtered.length > 0 && !selectedNewsletterId) {
           // 除外後の一覧から選ぶ（除外前の data[0] だと、最新作成の「関ヶ谷レポート」枠が選ばれて
           // レポート記事が回覧板タブに混ざってしまう）
-          setSelectedNewsletterId(filtered[0].id);
+          // /?issue=<号ID>（LINE の「回覧板のお知らせ」の「回覧板を全部見る」から来る）なら、その号を開く
+          const want = new URLSearchParams(window.location.search).get('issue');
+          setSelectedNewsletterId(filtered.find((n) => n.id === want)?.id ?? filtered[0].id);
         }
       } catch (err: any) {
         setError('回覧板の読み込みに失敗しました');
@@ -547,7 +556,7 @@ const CircularsView: React.FC<CircularsViewProps> = ({ isSimpleMode, previewNews
             >
               {newsletters.map(nl => (
                 <option key={nl.id} value={nl.id}>
-                  {nl.title} ({nl.article_count}件)
+                  {nl.title} ({nl.article_count}件){nl.status !== 'published' ? '（公開前）' : ''}
                 </option>
               ))}
             </select>
