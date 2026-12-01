@@ -5,6 +5,16 @@
   "installCommand": "npm install",
   "framework": "vite",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/p/:path*",
+      "destination": "https://iplcopuwwzbtwoakqifh.supabase.co/storage/v1/object/public/newsletters/:path*",
+      "permanent": false
+    }
   ]
 }
