@@ -48,7 +48,8 @@ const ArticleBody: React.FC<{ article: Article }> = ({ article }) => {
       <h2 className="text-lg font-bold text-slate-800 mb-3 leading-snug">{article.title}</h2>
       {thumbUrl && (
         <div className="mb-4 rounded-lg overflow-hidden bg-slate-100">
-          <img src={thumbUrl} alt="" className="w-full h-auto max-h-72 object-contain" />
+          {/* 本文の無い「画像だけの記事」（4コマ漫画など）は、縮めずに幅いっぱいで出す */}
+          <img src={thumbUrl} alt="" className={displayContent(article) ? 'w-full h-auto max-h-72 object-contain' : 'w-full h-auto'} />
         </div>
       )}
       <div className="prose-compact max-w-none text-slate-700">
