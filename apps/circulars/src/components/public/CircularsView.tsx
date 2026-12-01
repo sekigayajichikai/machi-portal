@@ -6,6 +6,7 @@
  * PDF資料は下部にサムネイル付きグリッドで分離表示。
  */
 
+import { issueKeyFromPath, issueKeyOf } from '@/lib/issueLink';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Newsletter, Article, getNewsletters, getArticlesByNewsletterId, getArticleById, getPublishers, getEventCardsForNewsletters, toggleLike, getLikeCounts, getMyLikes, getNewsletterByReviewToken, getArticlesByReviewToken, getEventCardsByReviewToken, type Publisher, type EventCard } from '@cc-saas/shared';
 import { FileText, AlertCircle, ChevronDown, ChevronUp, ChevronRight, Loader2, X } from 'lucide-react';
@@ -155,8 +156,11 @@ const CircularsView: React.FC<CircularsViewProps> = ({ isSimpleMode, previewNews
           // 除外後の一覧から選ぶ（除外前の data[0] だと、最新作成の「関ヶ谷レポート」枠が選ばれて
           // レポート記事が回覧板タブに混ざってしまう）
           // /?issue=<号ID>（LINE の「回覧板のお知らせ」の「回覧板を全部見る」から来る）なら、その号を開く
+          // 短い形 /k/2026-12（題名「2026年12月号」の年月）でも、同じ号を開く（lib/issueLink.ts）
           const want = new URLSearchParams(window.location.search).get('issue');
-          setSelectedNewsletterId(filtered.find((n) => n.id === want)?.id ?? filtered[0].id);
+          const key = issueKeyFromPath(window.location.pathname);
+          const byKey = key ? filtered.find((n) => issueKeyOf(n.title) === key) : undefined;
+          setSelectedNewsletterId(filtered.find((n) => n.id === want)?.id ?? byKey?.id ?? filtered[0].id);
         }
       } catch (err: any) {
         setError('回覧板の読み込みに失敗しました');
