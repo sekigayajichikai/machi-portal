@@ -53,7 +53,7 @@ import {
   RM_W,
   RM_H,
 } from './richMenuImage';
-import { ICON_PREFIX, LINE_ICONS } from './richMenuIcons';
+import { ICON_PREFIX, LINE_ICONS, emojiForIcon } from './richMenuIcons';
 import { TestRecipientsButton } from './TestRecipients';
 
 /**
@@ -948,7 +948,7 @@ export const RichMenuManager: React.FC = () => {
                             {/* 線画（richMenuIcons.ts）から選ぶ。「絵文字を入れる」を選ぶと文字で入れられる */}
                             <select
                               value={t.icon.startsWith(ICON_PREFIX) ? t.icon : ''}
-                              onChange={(e) => updateTile(i, { icon: e.target.value || '📌' })}
+                              onChange={(e) => updateTile(i, { icon: e.target.value || emojiForIcon(t.icon) })}
                               aria-label={`${tileLetter(i)} のアイコン`}
                               className="min-w-0 flex-1 border border-slate-300 rounded-lg px-2 py-2"
                             >
