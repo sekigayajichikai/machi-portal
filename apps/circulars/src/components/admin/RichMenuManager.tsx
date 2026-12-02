@@ -47,6 +47,7 @@ import {
   tileRects,
   ensureRichMenuFonts,
   buildRichMenuObject,
+  richMenuProblems,
   canvasToUploadBlob,
   blobToBase64,
   RM_W,
@@ -1206,10 +1207,19 @@ export const RichMenuManager: React.FC = () => {
                     : '✓ LINE のメニューはこの内容と同じです'}
               </p>
               <div className="flex flex-wrap items-center gap-3">
-                <button onClick={() => registerGroup()} disabled={!!busy} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
+                <button onClick={() => registerGroup()} disabled={!!busy || richMenuProblems(def).length > 0} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
                   {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} {groupSize > 1 ? `タブの名前と組み合わせを保存して LINE に反映（${groupSize} 枚）` : 'LINE に反映する'}
                 </button>
               </div>
+              {/* 動きが空のボタンがあると LINE に断られるので、押す前にここで知らせる（2026-12-01） */}
+              {richMenuProblems(def).length > 0 && (
+                <div className="text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                  <p>このままでは LINE に反映できません。上の「ボタン」の欄で、文やリンクを入れるか、動きを「設定しない」にしてください。</p>
+                  <ul className="list-disc pl-5 font-normal">
+                    {richMenuProblems(def).map((m) => (<li key={m}>{m}</li>))}
+                  </ul>
+                </div>
+              )}
               {lineId && <p className="text-sm text-slate-500">反映すると LINE 上のメニューは作り直され、個別に紐づけていた人の紐づけは外れます（「出す相手を決める」でもう一度紐づけてください）。</p>}
               {roleAlias && (
                 <p className={`text-sm ${roleAliasOk ? 'text-emerald-700' : 'text-amber-700'}`}>
