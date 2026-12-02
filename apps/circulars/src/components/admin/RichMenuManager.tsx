@@ -77,10 +77,10 @@ const COLOR_PRESETS: Array<{ key: string; label: string; colors: RichMenuDef['co
  * ❷ の段の名札（だれに出すか）と、その下の一言。色は段ごとに変える（白黒でも名前で分かる）
  */
 const GROUP_TAGS: Record<string, { name: string; cls: string; note: string }> = {
-  registered: { name: '登録済みの人', cls: 'bg-emerald-100 text-emerald-900', note: '1枚目「ホーム」を全員の既定にする' },
-  unregistered: { name: '未登録の人', cls: 'bg-amber-100 text-amber-900', note: '名簿GASが毎日、未登録の人にだけ紐づける（全員の既定にはしない）' },
-  admin: { name: '管理者', cls: 'bg-indigo-100 text-indigo-900', note: '住民に説明するときに使う。1枚目を「管理者だけに反映」で紐づける' },
-  reserved: { name: '予約', cls: 'bg-slate-200 text-slate-800', note: 'まだだれにも出していない。出す時期が来たら、LINE に反映して手順Cで対象の人に紐づける' },
+  registered: { name: '登録済みの人', cls: 'bg-emerald-100 text-emerald-900', note: '個別に紐づけていない人、全員に出す（全員の既定）' },
+  unregistered: { name: '未登録の人', cls: 'bg-amber-100 text-amber-900', note: '名簿GASが、未登録の人に1人ずつ紐づける。1人ずつの紐づけは、全員の既定より優先して出る' },
+  admin: { name: '管理者', cls: 'bg-indigo-100 text-indigo-900', note: '「管理者だけに反映」で、管理者に1人ずつ紐づける。全員の既定より優先して出る（住民に説明するときに使う）' },
+  reserved: { name: '予約', cls: 'bg-slate-200 text-slate-800', note: 'まだだれにも出していない。出す時期が来たら、LINE に反映して「出す相手を決める」で対象の人に紐づける' },
 };
 
 const blankTile = (): Tile => ({ icon: 'icon:pin', label: '', action: { type: 'uri', uri: '' } });
@@ -155,13 +155,13 @@ export const RichMenuManager: React.FC = () => {
 
   /**
    * 「＋」で足したメニュー（役割が custom_ で始まる保存行）。決まった役割の一覧に足して使う。
-   * 名前は保存したメニュー名。段は「予約」（タブなしの1枚。出す相手は手順Cで決める）
+   * 名前は保存したメニュー名。段は「予約」（タブなしの1枚。出す相手は「出す相手を決める」で決める）
    */
   const customRoles = useMemo(
     () =>
       saved
         .filter((m) => isCustomRole((m.definition as RichMenuDef | null)?.role ?? ''))
-        .map((m) => ({ key: (m.definition as RichMenuDef).role as MenuRole, group: 'reserved' as const, label: m.name, hint: '「＋」で足したメニュー。タブなしの1枚。LINE に反映して、手順Cで出したい人に紐づける' }))
+        .map((m) => ({ key: (m.definition as RichMenuDef).role as MenuRole, group: 'reserved' as const, label: m.name, hint: '「＋」で足したメニュー。タブなしの1枚。LINE に反映して、「出す相手を決める」で出したい人に紐づける' }))
         .sort((a, b) => a.key.localeCompare(b.key)),
     [saved],
   );
@@ -232,8 +232,19 @@ export const RichMenuManager: React.FC = () => {
   }, [def]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const preview = useMemo(() => renderRichMenu(def), [def, fontTick]);
-  useEffect(() => {
-    const c = canvasRef.current;
+  /**
+   * ❶「中身を作る」に出す見た目: タブなし（中身は部品。タブは ❷ で対象ごとに付く。2026-12-01）。
+   * 手持ちの画像を使うメニューは、画像そのものにタブが入っているので、そのまま見せる
+   */
+  const contentDef = useMemo<RichMenuDef>(() => (customImage || savedImageUrl || !def.tabs ? def : { ...def, tabs: null }), [def, customImage, savedImageUrl]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const contentPreview = useMemo(() => (contentDef === def ? preview : renderRichMenu(contentDef)), [contentDef, preview, fontTick]);
+  /** ❷ の「LINE に出る見た目」（タブ付き）を描くキャンバス */
+  const lineCanvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => paintMenu(canvasRef.current, contentPreview), [contentPreview, customImage, savedImageUrl, savedLoaded]);
+  useEffect(() => paintMenu(lineCanvasRef.current, preview), [preview, customImage, savedImageUrl, savedLoaded]);
+  /** キャンバスに、手持ちの画像（あれば）か、定義から作った画像を描く */
+  const paintMenu = (c: HTMLCanvasElement | null, preview: HTMLCanvasElement) => {
     // 保存済みを読み終えるまでは描かない（既定デザインがちらつくのを防ぐ）
     if (!c || !savedLoaded) return;
     c.width = RM_W / 4;
@@ -260,7 +271,7 @@ export const RichMenuManager: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [preview, customImage, savedImageUrl, savedLoaded]);
+  };
 
   const update = (patch: Partial<RichMenuDef>) => setDef((d) => ({ ...d, ...patch }));
   /** タブを変えると上の帯が変わるので、保存した画像（Storage）ではなく定義からの自動生成に切り替える（古い画像のまま LINE に送らないため） */
@@ -277,6 +288,16 @@ export const RichMenuManager: React.FC = () => {
   /** 役割ごとの保存行（同じ役割が複数あれば updated_at が新しいもの。saved は新しい順） */
   const savedFor = (r: MenuRole) => saved.find((m) => roleOf(m) === r) ?? null;
 
+  /** その役割の、いまの形の定義（保存行をいまのタブの形にそろえ、中身の元が別にあれば元の中身を入れたもの）。開くときも、古いかどうかの判定も同じものを使う */
+  const defOf = (r: MenuRole, rows: SavedRichMenu[] = saved): RichMenuDef => {
+    const savedDef = (rows.find((m) => roleOf(m) === r)?.definition as RichMenuDef | undefined) ?? null;
+    const srcRole = LINKED_SOURCE[r];
+    const srcDef = srcRole ? ((rows.find((m) => roleOf(m) === srcRole)?.definition as RichMenuDef | undefined) ?? null) : null;
+    return srcDef
+      ? linkedDefFrom(srcDef, r, savedDef)
+      : savedDef ? { ...savedDef, role: r, tabs: upgradeTabs(r, savedDef.tabs ?? null) } : SAMPLE_DEFS[r];
+  };
+
   /** タブ（役割）を開く: 保存行があればそれ、無ければサンプル */
   const openRole = (r: MenuRole, rows: SavedRichMenu[] = saved) => {
     const row = rows.find((m) => roleOf(m) === r) ?? null;
@@ -289,9 +310,7 @@ export const RichMenuManager: React.FC = () => {
     const srcDef = srcRole ? ((rows.find((m) => roleOf(m) === srcRole)?.definition as RichMenuDef | undefined) ?? null) : null;
     // 「＋」で足したメニューは見本が無い。保存行が消えていたら「通常」を開く
     if (!savedDef && !SAMPLE_DEFS[r]) return openRole('normal', rows);
-    const d: RichMenuDef = srcDef
-      ? linkedDefFrom(srcDef, r, savedDef)
-      : savedDef ? { ...savedDef, role: r, tabs: upgradeTabs(r, savedDef.tabs ?? null) } : SAMPLE_DEFS[r];
+    const d = defOf(r, rows);
     const tabsUpgraded = !!savedDef && d.tabs !== (savedDef.tabs ?? null);
     setRole(r);
     setCurrent(row);
@@ -323,8 +342,9 @@ export const RichMenuManager: React.FC = () => {
     const row = savedFor(r);
     if (!row) return { label: '未作成', cls: 'bg-slate-100 text-slate-400' };
     if (!row.line_rich_menu_id) return { label: '保存済み', cls: 'bg-slate-100 text-slate-600' };
+    if (roleOutdated(r)) return { label: '⚠ LINE は古い', cls: 'bg-red-100 text-red-800' };
     if (defaultId && row.line_rich_menu_id === defaultId) return { label: '★ 既定', cls: 'bg-amber-100 text-amber-800' };
-    return { label: 'LINE登録済み', cls: 'bg-emerald-50 text-emerald-700' };
+    return { label: '✓', cls: 'bg-emerald-100 text-emerald-700' };
   };
 
   /** 画像 Blob（手持ちの画像 ＞ Storage に保存した画像 ＞ 自動生成） */
@@ -487,6 +507,100 @@ export const RichMenuManager: React.FC = () => {
     }
   };
 
+  /** ❶ の「保存して LINE に反映」: この中身を使っているメニュー全部を作り直す。住民のメニューが変わるので、押す前に確かめる */
+  const registerContent = async () => {
+    const targets = [role, ...linkedRolesOf(role)].map((r) => allRoles.find((x) => x.key === r)).filter(Boolean) as Array<{ key: MenuRole; group: string; label: string }>;
+    const lines = targets.map((t) => `・${GROUP_TAGS[t.group]?.name ?? ''} › ${t.label}`).join('\n');
+    const ok = await appConfirm({
+      title: `${targets.length} 枚のメニューを LINE に反映します`,
+      message: `保存して、この中身を使っているメニューを作り直します。\n${lines}\n\n反映すると、これらのメニューが出ている人の LINE がすぐ新しい内容に変わります。`,
+      confirmLabel: '保存して反映する',
+    });
+    if (!ok) return;
+    await registerToLine().catch(() => undefined);
+  };
+
+  /** 1枚を LINE に作り直す（作成 → 画像 → エイリアス → 既定の付け替え → 古いメニューを削除 → 署名を保存）。戻り値は前の richMenuId */
+  const registerOne = async (r: MenuRole, d0: RichMenuDef, blob: Blob | null, rows: SavedRichMenu[]): Promise<{ old: string | null; richMenuId: string }> => {
+    const row = rows.find((m) => roleOf(m) === r) ?? null;
+    const menu = buildRichMenuObject(d0);
+    let image = blob;
+    if (!image && isUploadedImage(row)) {
+      // 手持ちの画像を使うメニューは、保存してある画像をそのまま送る
+      const res = await fetch(row!.image_url!);
+      if (!res.ok) throw new Error(`「${d0.name}」の保存した画像を読み込めませんでした`);
+      image = await res.blob();
+    }
+    if (!image) {
+      await ensureRichMenuFonts(d0);
+      image = await canvasToUploadBlob(renderRichMenu(d0));
+    }
+    const image_url = isUploadedImage(row) && !blob ? row!.image_url! : await uploadRichMenuImage(image, (row?.id ?? `new-${Date.now()}`).toString());
+    const savedRow = await saveRichMenu({ ...(row ? { id: row.id, line_rich_menu_id: row.line_rich_menu_id, alias_id: row.alias_id } : {}), name: d0.name, definition: { ...d0, role: r }, image_url });
+    const created = await richMenuApi<{ richMenuId: string }>('create', { menu });
+    const richMenuId = created.line.richMenuId;
+    await richMenuApi('upload_image', { richMenuId, contentType: image.type, base64: await blobToBase64(image) });
+    const alias = d0.tabs ? d0.tabs.aliases[d0.tabs.position] : (ROLE_ALIASES[r] ?? null);
+    if (alias) await richMenuApi('alias_set', { aliasId: alias, richMenuId });
+    const old = savedRow.line_rich_menu_id ?? null;
+    if (old && old !== richMenuId) {
+      if (defaultId === old) await richMenuApi('set_default', { richMenuId });
+      await richMenuApi('delete', { richMenuId: old }).catch(() => undefined);
+    }
+    await saveRichMenu({ id: savedRow.id, name: d0.name, definition: { ...d0, role: r, registeredSig: menuSignature(d0) }, image_url, line_rich_menu_id: richMenuId, alias_id: alias });
+    return { old, richMenuId };
+  };
+
+  /**
+   * ❷ の「タブの名前と組み合わせを保存して LINE に反映」: 同じ段（出す相手）のメニューを全部作り直す。
+   * タブの文言・識別名は、いま開いているメニューのものを組の全部にそろえる（1枚だけ違うと、切り替えた先でタブが変わって見える）。
+   * 送る前に全部を点検し、1枚でも問題があれば何も送らない
+   */
+  const registerGroup = async () => {
+    const members = allRoles.filter((r) => r.group === currentGroup).sort((a, b) => defaultTabsFor(a.key).position - defaultTabsFor(b.key).position);
+    // 予約の段（タブなしの1枚ずつ）は、開いている1枚だけ
+    if (currentGroup === 'reserved' || members.length <= 1) {
+      await registerToLine().catch(() => undefined);
+      return;
+    }
+    setBusy('register');
+    try {
+      const defs = members.map((m) => {
+        const d = m.key === role ? def : defOf(m.key);
+        const tabs = def.tabs && d.tabs ? { ...def.tabs, position: defaultTabsFor(m.key).position } : d.tabs;
+        return { key: m.key, def: m.key === role ? d : { ...d, tabs } };
+      });
+      // 先に全部点検する（空のボタンがあればここでエラー）
+      defs.forEach((x) => buildRichMenuObject(x.def));
+      const ok = await appConfirm({
+        title: `「${GROUP_TAGS[currentGroup].name}」の ${members.length} 枚を LINE に反映します`,
+        message: `${members.map((m) => `・${m.label}`).join('\n')}\n\n反映すると、これらのメニューが出ている人の LINE がすぐ新しい内容に変わります。`,
+        confirmLabel: 'まとめて反映する',
+      });
+      if (!ok) return;
+      let hadOld = false;
+      let firstId: string | null = null;
+      for (const x of defs) {
+        const rows = await getSavedRichMenus();
+        const r = await registerOne(x.key, x.def, x.key === role ? await imageBlob() : null, rows);
+        hadOld = hadOld || !!r.old;
+        if (!firstId) firstId = r.richMenuId;
+      }
+      // 管理者の組: 作り直すと紐づけが外れるので、前に登録してあったなら1枚目に紐づけ直す
+      if (currentGroup === 'admin' && hadOld && firstId) await richMenuApi('link_admins', { richMenuId: firstId });
+      const rows = await getSavedRichMenus();
+      setSaved(rows);
+      openRole(role, rows);
+      await loadLine();
+      showToast(`「${GROUP_TAGS[currentGroup].name}」の ${members.length} 枚を LINE に反映しました`);
+    } catch (e: any) {
+      showError(e?.message ?? 'LINE への反映に失敗しました');
+      await Promise.all([loadSaved(), loadLine()]);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const withLine = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
     try {
@@ -511,6 +625,45 @@ export const RichMenuManager: React.FC = () => {
   /** LINE に登録済みだが、画面の内容（未保存を含む）と違う＝LINE は古いまま。手持ち画像を選んだときも古い扱い */
   const lineOutdated = !!lineId && (def.registeredSig !== menuSignature(def) || !!customImage);
   const tabPreview = def.tabs;
+  /** その役割のメニューが、LINE に登録済みだが古い内容のままか（開いているメニューは未保存の変更も見る） */
+  const roleOutdated = (r: MenuRole): boolean => {
+    if (r === role) return lineOutdated;
+    const row = savedFor(r);
+    if (!row?.line_rich_menu_id) return false;
+    const d = defOf(r);
+    return d.registeredSig !== menuSignature(d);
+  };
+  /** 段（出す相手）ごとの、LINE に反映できていないメニュー（古いまま・まだ登録していない）。予約の段は、出す前なので数えない */
+  const pendingIn = (group: string): Array<{ key: MenuRole; label: string; why: string }> =>
+    group === 'reserved'
+      ? []
+      : allRoles
+          .filter((r) => r.group === group)
+          .map((r) => ({ key: r.key, label: r.label, why: !(r.key === role ? lineId : savedFor(r.key)?.line_rich_menu_id) ? 'まだ LINE に登録していない' : roleOutdated(r.key) ? 'LINE は古い内容のまま' : '' }))
+          .filter((x) => x.why);
+  const pendingAll = savedLoaded ? ROLE_GROUPS.flatMap((g) => pendingIn(g.key).map((x) => ({ ...x, group: GROUP_TAGS[g.key].name }))) : [];
+  const currentGroup = allRoles.find((r) => r.key === role)?.group ?? '';
+  /** 登録済みの人の1枚目「ホーム」の、LINE 上の ID と、それがいま全員の既定か */
+  const homeLineId = (role === 'normal' ? lineId : savedFor('normal')?.line_rich_menu_id) ?? null;
+  const homeIsDefault = !!homeLineId && defaultId === homeLineId;
+  /** 「ホーム」を全員の既定にする。組に反映できていないメニューがあれば止める（タブで切り替えた先が古いままになる） */
+  const makeHomeDefault = async () => {
+    if (!homeLineId) return;
+    const p = pendingIn('registered');
+    if (p.length) {
+      showError(`「登録済みの人」の組に、LINE に反映できていないメニューがあります（${p.map((x) => x.label).join('、')}）。先に反映してください`);
+      return;
+    }
+    if (!(await appConfirm({ title: '友だち全員の既定メニューにしますか？', message: '「ホーム → マイメニュー」が、1人ずつ紐づけていない友だち全員に、すぐ出ます。\n未登録の人・管理者など、1人ずつ紐づけてある人は変わりません。\n戻すときは、下の一覧の「既定を解除」を押します。', confirmLabel: '全員の既定にする' }))) return;
+    await withLine('default', async () => { await richMenuApi('set_default', { richMenuId: homeLineId }); showToast('全員の既定メニューにしました'); });
+  };
+  /** ❷ で一度に反映する枚数（予約の段は1枚ずつ） */
+  const groupSize = currentGroup === 'reserved' ? 1 : allRoles.filter((r) => r.group === currentGroup).length;
+  /** 人に紐づける前の点検: 同じ組に反映できていないメニューがあれば、エラーで知らせて止める（タブで切り替えた先が古いままになるため） */
+  const assertGroupReflected = () => {
+    const p = pendingIn(currentGroup);
+    if (p.length) throw new Error(`同じ組に、LINE に反映できていないメニューがあります（${p.map((x) => `${x.label}: ${x.why}`).join('、')}）。「タブの名前と組み合わせを保存して LINE に反映」を先に押してください。このままだと、タブで切り替えた先に古いメニューが出ます`);
+  };
 
   return (
     <div className="space-y-4">
@@ -605,7 +758,7 @@ export const RichMenuManager: React.FC = () => {
               <div className="relative">
                 <canvas ref={canvasRef} className="block w-full" />
                 {/* 押せる範囲（LINE に登録する領域と同じ）。記号を押すと、右のそのアクションが開く */}
-                {showAreas && savedLoaded && tileRects(def).map((r, i) => (
+                {showAreas && savedLoaded && tileRects(contentDef).map((r, i) => (
                   <button
                     key={i}
                     type="button"
@@ -630,13 +783,17 @@ export const RichMenuManager: React.FC = () => {
               <input type="checkbox" checked={showAreas} onChange={(e) => setShowAreas(e.target.checked)} />
               押せる範囲と記号（A・B…）を重ねて見せる
             </label>
+            {contentDef !== def && <p className="text-sm text-slate-500">ここは中身だけです。上のタブは、下の「2 対象ごとのリッチメニュー構成」で付きます。</p>}
 
-            {/* ❶ では保存だけ。LINE に出すのは ❷ の手順A（直した直後に住民のメニューが変わらないように。2026-12-01） */}
+            {/* ❶ で保存も LINE への反映もできる。反映は、この中身を使っているメニュー全部をまとめて作り直す（1枚ずつだと一部だけ古いまま残った。2026-12-01） */}
             <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-3 py-3 space-y-2">
               <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy || !!linkedSource} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
                 {busy === 'save' ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} 保存する
               </button>
-              <p className="text-sm text-slate-600">保存しただけでは LINE のメニューは変わりません。LINE に出すのは、下の「2 対象ごとのリッチメニュー構成」の手順Aで行います。</p>
+              <button onClick={() => registerContent()} disabled={!!busy || !!linkedSource} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50" title="保存して、この中身を使っているメニュー全部を LINE に作り直します（押すと確認が出ます）">
+                {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} 保存して LINE に反映（{1 + linkedRolesOf(contentRole).length} 枚）
+              </button>
+              <p className="text-sm text-slate-600">「保存する」だけでは LINE のメニューは変わりません。「保存して LINE に反映」を押すと、この中身を使っているメニューが全部、新しい内容に変わります。</p>
               <p className="text-sm text-slate-600">
                 この中身を使っているところ:{' '}
                 {[contentRole, ...linkedRolesOf(contentRole)].map((r) => allRoles.find((x) => x.key === r)?.label).filter(Boolean).join('、')}
@@ -871,8 +1028,28 @@ export const RichMenuManager: React.FC = () => {
           <span className="text-sm text-indigo-50">出す相手ごとに、どのメニューを、どの順のタブで出すかを決めます。メニューを押すと、下でタブの文言・LINE への反映・紐づけができます</span>
         </div>
         <div className="p-6">
+        {/* LINE に反映できていないメニューがあれば、いちばん上で赤く知らせる（「古いまま」は気づけない。2026-12-01 はなさんの依頼） */}
+        {pendingAll.length > 0 && (
+          <div role="alert" className="mb-4 rounded-lg border-2 border-red-300 bg-red-50 px-4 py-3">
+            <p className="text-base font-bold text-red-800">⚠ LINE に反映できていないメニューが {pendingAll.length} 枚あります</p>
+            <ul className="mt-1 space-y-1">
+              {pendingAll.map((x) => (
+                <li key={x.key} className="text-sm text-red-800">
+                  <button type="button" onClick={() => switchRole(x.key)} className="font-bold underline hover:text-red-950">{x.group} › {x.label}</button>
+                  ：{x.why}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-sm text-red-700">中身を直したときは「1 中身を作る」の「保存して LINE に反映」、タブを直したときは名前を押して選び、下の「タブの名前と組み合わせを保存して LINE に反映」を押してください。反映するまで、LINE には前の内容が出ます。</p>
+          </div>
+        )}
         {/* 段ごとに、左に色付きの名札（だれに出すか）、右にメニューをタブの並び順で「→」でつないで出す（2026-12-01。
             人のマーク＋「〜に出る」の見出しは読みにくかった）。ボタンの名前は中身の名前だけ（何枚目かは並びで分かる） */}
+        {/* 札の凡例。「LINE登録済み」は ✓ だけにして、意味は右上にまとめる（ボタンが長くなるため。2026-12-01） */}
+        <p className="mb-2 flex flex-wrap justify-end gap-x-4 gap-y-1 text-sm text-slate-600">
+          <span><span className="font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">✓</span> LINE に登録済み</span>
+          <span><span className="font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-800">⚠ LINE は古い</span> 反映が要る</span>
+        </p>
         <div className="space-y-2">
           {ROLE_GROUPS.map((g) => {
             const activeGroup = allRoles.find((r) => r.key === role)?.group === g.key;
@@ -880,7 +1057,16 @@ export const RichMenuManager: React.FC = () => {
             const members = allRoles.filter((r) => r.group === g.key).sort((a, b) => defaultTabsFor(a.key).position - defaultTabsFor(b.key).position);
             return (
               <div key={g.key} className={`flex flex-col sm:flex-row gap-x-4 gap-y-2 rounded-lg border px-3 py-3 ${activeGroup ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200'}`}>
-                <div className={`shrink-0 sm:w-36 flex items-center justify-center rounded-lg px-3 py-2 text-lg font-bold ${tag.cls}`}>{tag.name}</div>
+                {/* 名札を押すと、その組（1枚目）が選ばれる。反映も紐づけも組ごとに動かすので、相手から選べるようにした（2026-12-01） */}
+                <button
+                  type="button"
+                  onClick={() => members[0] && !activeGroup && switchRole(members[0].key)}
+                  aria-pressed={activeGroup}
+                  title={`「${tag.name}」の組を選ぶ`}
+                  className={`shrink-0 sm:w-36 flex items-center justify-center rounded-lg px-3 py-2 text-lg font-bold transition ${tag.cls} ${activeGroup ? 'ring-2 ring-indigo-500' : 'hover:ring-2 hover:ring-slate-400 cursor-pointer'}`}
+                >
+                  {tag.name}
+                </button>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1">
                     {members.map((r, i) => {
@@ -896,13 +1082,31 @@ export const RichMenuManager: React.FC = () => {
                             className={`flex items-center gap-2 px-3 py-2 text-base font-bold rounded-lg border transition ${active ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'}`}
                           >
                             {contentPages.find((c) => c.role === (LINKED_SOURCE[r.key] ?? r.key))?.label ?? r.label}
-                            <span className={`text-sm font-bold px-1.5 py-0.5 rounded ${active ? 'bg-white/90 text-indigo-800' : badge.cls}`}>{badge.label}</span>
+                            <span className={`text-sm font-bold px-1.5 py-0.5 rounded ${active ? 'bg-white/90 text-indigo-800' : badge.cls}`} title={badge.label === '✓' ? 'LINE に登録済み' : undefined}>{badge.label}</span>
                           </button>
                         </React.Fragment>
                       );
                     })}
                   </div>
                   <p className="mt-1 text-sm text-slate-500">{tag.note}</p>
+                  {/* 登録済みの人の段: 実際に全員の既定になっているかと、するボタン（LINE の実際の状態を出す。予定の説明だけだと食い違いに気づけない） */}
+                  {g.key === 'registered' && !lineLoading && (homeIsDefault ? (
+                    <p className="mt-1 text-sm font-bold text-emerald-700">★ いま、全員の既定になっています</p>
+                  ) : (
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-bold text-amber-800">
+                        ⚠ まだ全員には出ていません（いま出ているのは、{defaultManagedElsewhere ? 'LINE公式アカウントの管理画面で作ったメニュー' : defaultId ? '別のメニュー' : '既定なし＝メニューなし'}）
+                      </p>
+                      <button
+                        onClick={makeHomeDefault}
+                        disabled={!!busy || !homeLineId}
+                        className="flex items-center gap-1 px-3 py-1.5 text-sm font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
+                        title={homeLineId ? '押すと確認が出ます' : '先に「ホーム」を LINE に反映してください'}
+                      >
+                        {busy === 'default' ? <Loader2 size={14} className="animate-spin" /> : <Star size={14} />} 全員の既定にする
+                      </button>
+                    </div>
+                  ))}
                 </div>
               </div>
             );
@@ -911,11 +1115,31 @@ export const RichMenuManager: React.FC = () => {
 
         {/* 選んだメニュー */}
         <div className="mt-5 rounded-xl border border-indigo-200 bg-indigo-50/30 px-4 py-4">
-          <p className="text-base font-bold text-indigo-900">
-            選んだメニュー: {ROLE_GROUPS.find((g) => g.key === allRoles.find((r) => r.key === role)?.group)?.label} › {allRoles.find((r) => r.key === role)?.label}
-            <span className="ml-2 text-sm font-normal text-slate-600">中身は「{contentPages.find((c) => c.role === contentRole)?.label}」（上の 1 で直します）</span>
-          </p>
-          <p className="text-sm text-slate-600 mt-1">{allRoles.find((r) => r.key === role)?.hint}</p>
+          {/* LINE に出る見た目（タブ付き）。❶ のプレビューは中身だけなので、タブはここで確かめる */}
+          <div className="max-w-xs">
+            <p className="text-sm font-bold text-slate-600">LINE に出る見た目{def.tabs ? '（タブ付き）' : '（タブなし）'}</p>
+            <div className="relative mt-1 rounded-lg border border-slate-300 overflow-hidden bg-white">
+              <canvas ref={lineCanvasRef} className="block w-full" />
+              {/* タブを押すと、LINE と同じように、同じ組のそのメニューに切り替わる（画面の中だけ。LINE は変わらない） */}
+              {def.tabs && currentGroup !== 'reserved' && def.tabs.labels.map((label, i) => {
+                const target = allRoles.find((r) => r.group === currentGroup && defaultTabsFor(r.key).position === i);
+                if (!target) return null;
+                const n = def.tabs!.labels.length;
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => switchRole(target.key)}
+                    title={`タブ「${label}」に切り替える`}
+                    aria-label={`タブ「${label}」に切り替える`}
+                    className={`absolute top-0 ${def.tabs!.position === i ? 'cursor-default' : 'cursor-pointer hover:bg-white/25'}`}
+                    style={{ left: `${(i / n) * 100}%`, width: `${100 / n}%`, height: '15%' }}
+                  />
+                );
+              })}
+            </div>
+            {def.tabs && currentGroup !== 'reserved' && <p className="mt-1 text-sm text-slate-500">上のタブを押すと、LINE と同じように切り替わります（この画面の中だけ。LINE は変わりません）。</p>}
+          </div>
           <div className="grid gap-4 lg:grid-cols-2 mt-3">
           <div className="space-y-3 min-w-0">
             {/* タブ */}
@@ -974,7 +1198,7 @@ export const RichMenuManager: React.FC = () => {
 
             {/* ① 保存して LINE に反映。LINE のメニューは書き換えられないので、反映のたびに作り直す */}
             <div className={`rounded-lg border px-3 py-3 space-y-2 ${!lineId || lineOutdated ? 'border-amber-300 bg-amber-50' : 'border-emerald-200 bg-emerald-50/50'}`}>
-              <p className="text-sm font-bold text-slate-700">手順A　LINE に反映する</p>
+              <p className="text-sm font-bold text-slate-700">タブの名前と組み合わせ</p>
               <p className={`text-sm font-bold ${!lineId || lineOutdated ? 'text-amber-800' : 'text-emerald-700'}`}>
                 {!lineId
                   ? '⚠ まだ LINE に登録していません'
@@ -983,8 +1207,8 @@ export const RichMenuManager: React.FC = () => {
                     : '✓ LINE のメニューはこの内容と同じです'}
               </p>
               <div className="flex flex-wrap items-center gap-3">
-                <button onClick={() => registerToLine().catch(() => undefined)} disabled={!!busy || richMenuProblems(def).length > 0} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
-                  {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} LINE に反映する
+                <button onClick={() => registerGroup()} disabled={!!busy || richMenuProblems(def).length > 0} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
+                  {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} {groupSize > 1 ? `タブの名前と組み合わせを保存して LINE に反映（${groupSize} 枚）` : 'LINE に反映する'}
                 </button>
               </div>
               {/* 動きが空のボタンがあると LINE に断られるので、押す前にここで知らせる（2026-12-01） */}
@@ -996,7 +1220,7 @@ export const RichMenuManager: React.FC = () => {
                   </ul>
                 </div>
               )}
-              {lineId && <p className="text-sm text-slate-500">反映すると LINE 上のメニューは作り直され、個別に紐づけていた人の紐づけは外れます（手順Cでもう一度紐づけてください）。</p>}
+              {lineId && <p className="text-sm text-slate-500">反映すると LINE 上のメニューは作り直され、個別に紐づけていた人の紐づけは外れます（「出す相手を決める」でもう一度紐づけてください）。</p>}
               {roleAlias && (
                 <p className={`text-sm ${roleAliasOk ? 'text-emerald-700' : 'text-amber-700'}`}>
                   エイリアス <code className="font-mono">{roleAlias}</code>：
@@ -1009,8 +1233,8 @@ export const RichMenuManager: React.FC = () => {
           <div className="space-y-3 min-w-0">
             {/* ② 見え方を確かめる */}
             <div className="rounded-lg border border-slate-200 px-3 py-3 space-y-2">
-              <p className="text-sm font-bold text-slate-700">手順B　見え方を確かめる</p>
-              {lineOutdated && <p className="text-sm text-amber-700">いま反映すると、LINE にある古い内容が出ます。先に手順Aで反映してください。</p>}
+              <p className="text-sm font-bold text-slate-700">見え方を確かめる</p>
+              {lineOutdated && <p className="text-sm text-amber-700">いま反映すると、LINE にある古い内容が出ます。先に「タブの名前と組み合わせを保存して LINE に反映」を押してください。</p>}
             <div className="flex flex-wrap items-center gap-2">
               {/* 相手を選んで、その人にだけ反映（週次配信の「この人に送る」と同じ一覧） */}
               <select
@@ -1027,7 +1251,7 @@ export const RichMenuManager: React.FC = () => {
                 ))}
               </select>
               <button
-                onClick={() => withLine('test', async () => { await richMenuApi('link_users', { richMenuId: lineId, userIds: [recipient!.line_user_id] }); showToast(`${recipient!.name}さんのLINEに反映しました。トーク画面を開き直して確認してください`); })}
+                onClick={() => withLine('test', async () => { assertGroupReflected(); await richMenuApi('link_users', { richMenuId: lineId, userIds: [recipient!.line_user_id] }); showToast(`${recipient!.name}さんのLINEに反映しました。トーク画面を開き直して確認してください`); })}
                 disabled={!!busy || !lineId || !recipient}
                 className="flex items-center gap-1 px-3 py-2 text-sm font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
                 title="選んだ人にだけ紐づけます"
@@ -1043,7 +1267,7 @@ export const RichMenuManager: React.FC = () => {
               </button>
               <TestRecipientsButton onChanged={loadRecipients} />
               <button
-                onClick={() => withLine('admins', async () => { const r = await richMenuApi('link_admins', { richMenuId: lineId }); showToast(`管理者 ${r.line?.linked ?? ''} 人に反映しました`); })}
+                onClick={() => withLine('admins', async () => { assertGroupReflected(); const r = await richMenuApi('link_admins', { richMenuId: lineId }); showToast(`管理者 ${r.line?.linked ?? ''} 人に反映しました`); })}
                 disabled={!!busy || !lineId}
                 className="flex items-center gap-1 px-3 py-2 text-sm font-bold text-white bg-teal-700 rounded-lg hover:bg-teal-800 disabled:opacity-50"
                 title="管理者（DX委員など）にだけ紐づけます"
@@ -1062,7 +1286,7 @@ export const RichMenuManager: React.FC = () => {
 
             {/* ③ 出す相手を決める */}
             <div className="rounded-lg border border-slate-200 px-3 py-3 space-y-2">
-              <p className="text-sm font-bold text-slate-700">手順C　出す相手を決める</p>
+              <p className="text-sm font-bold text-slate-700">出す相手を決める</p>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm space-y-2">
               <p className="font-bold text-slate-600 flex items-center gap-1">
                 <Users size={14} /> 特定の人にだけこのメニューを出す
@@ -1097,28 +1321,16 @@ export const RichMenuManager: React.FC = () => {
                 </button>
               </div>
             </div>
-              {/* 「全員の既定にする」は登録済み向けの1枚目「通常」だけ。他の役割では押せないようにし、代わりに届き方を書く（2026-11-01） */}
+              {/* 「全員の既定にする」は、上の「登録済みの人」の段に移した（下に埋もれて見つからなかった。2026-12-01）。ここには、ほかのメニューの届き方だけを書く */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                {role === 'normal' ? (
-                  <button
-                    onClick={async () => {
-                      if (!lineId) return;
-                      if (!(await appConfirm({ title: '友だち全員の既定メニューにしますか？', message: `「${def.name}」が、個別に紐づけていない全員に表示されます。`, confirmLabel: '全員の既定にする' }))) return;
-                      await withLine('default', async () => { await richMenuApi('set_default', { richMenuId: lineId }); showToast('全員の既定メニューにしました'); });
-                    }}
-                    disabled={!!busy || !lineId}
-                    className="flex items-center gap-1 px-3 py-2 text-sm font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
-                  >
-                    {busy === 'default' ? <Loader2 size={14} className="animate-spin" /> : <Star size={14} />} 全員の既定にする
-                  </button>
-                ) : (
+                {role === 'normal' ? null : (
                   <span className="text-sm text-slate-600">
                     {role === 'normal_2'
                       ? '2枚目は「全員の既定」にしません。1枚目「ホーム」を既定にすると、タブで切り替えて見られます。'
                       : role === 'bosai'
                         ? '班長・地区長にだけ出すメニューです。「全員の既定」にはせず、上の欄にIDを貼って個別に紐づけます。'
                         : allRoles.find((r) => r.key === role)?.group === 'admin'
-                          ? '管理者（DX委員）にだけ出すメニューです。「全員の既定」にはしません。3枚とも LINE に反映したあと、1枚目で手順Bの「管理者だけに反映」を押します。'
+                          ? '管理者（DX委員）にだけ出すメニューです。「全員の既定」にはしません。3枚とも LINE に反映したあと、1枚目で「見え方を確かめる」の「管理者だけに反映」を押します。'
                         : 'まだ登録していない人にだけ出すメニューです。名簿GASが毎晩紐づけるので、「全員の既定」にはしません（登録済みの人にも出てしまいます）。'}
                   </span>
                 )}
