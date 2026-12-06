@@ -13,7 +13,7 @@
  *   test      … LINE_TEST_USER_ID（管理者自身）にだけ push する
  *   user      … body.to の送り先1つにだけ push する（ユーザーID U…／グループID C…／複数人トークID R…。2026-11-01、グループは 2026-11-08）
  *               グループに送るには Bot がそのグループに参加している必要がある。グループへの push は1通の扱い
- *   admins    … LINE_ADMIN_USER_IDS（DX委員など。リッチメニューと共通）に multicast する（確認用。人数ぶん通数を使う）
+ *   admins    … 管理者（マスタの「テストの相手」で印を付けた人。無ければ Secret LINE_ADMIN_USER_IDS。リッチメニューと共通）に multicast する（確認用。人数ぶん通数を使う）
  *   broadcast … 友だち全員に broadcast する
  *
  *   POST { mode: 'quota' }（x-app-token 必要）
@@ -29,7 +29,7 @@
  * - APP_TOKEN_SECRET: トークン検証用（app-login と共通）
  * - LINE_CHANNEL_ACCESS_TOKEN: Messaging API のチャネルアクセストークン（長期）
  * - LINE_TEST_USER_ID: テスト送信先のユーザーID（LINE Developers の「あなたのユーザーID」）
- * - LINE_ADMIN_USER_IDS: 管理者に送るときの宛先（カンマ区切りのユーザーID。line-richmenu と共通）
+ * - LINE_ADMIN_USER_IDS: 管理者に送るときの宛先の予備（カンマ区切りのユーザーID。line-richmenu と共通）。ふだんは line_test_recipients.is_admin を使う
  *
  * 仕様: docs/週次配信.md
  */
@@ -43,6 +43,33 @@ type Mode = 'validate' | 'test' | 'user' | 'admins' | 'broadcast';
 const MODES: Mode[] = ['validate', 'test', 'user', 'admins', 'broadcast'];
 /** LINE のユーザーID（U + 16進32桁） */
 const USER_ID_RE = /^U[0-9a-f]{32}$/;
+
+/**
+ * 管理者（DX委員など）の LINE ユーザーID。
+ * 管理画面のマスタ →「テストの相手」で「管理者」に印を付けた人（line_test_recipients.is_admin。2026-12-06）。
+ * 印の付いた人が1人もいない・列がまだ無いときは、以前の Secret LINE_ADMIN_USER_IDS（カンマ区切り）を使う。
+ */
+async function adminUserIds(): Promise<string[]> {
+  const url = Deno.env.get('SUPABASE_URL');
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (url && key) {
+    try {
+      const res = await fetch(`${url}/rest/v1/line_test_recipients?is_admin=eq.true&select=line_user_id`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+      });
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{ line_user_id?: unknown }>;
+        const ids = [...new Set(rows.map((r) => r.line_user_id).filter((id): id is string => typeof id === 'string' && /^U[0-9a-f]{32}$/.test(id)))];
+        if (ids.length > 0) return ids;
+      } else {
+        console.warn('管理者の一覧を読めませんでした（is_admin 列が未作成の可能性）:', res.status, await res.text());
+      }
+    } catch (e) {
+      console.warn('管理者の一覧を読めませんでした:', e);
+    }
+  }
+  return [...new Set((Deno.env.get('LINE_ADMIN_USER_IDS') ?? '').split(/[\s,]+/).filter((id) => /^U[0-9a-f]{32}$/.test(id)))];
+}
 /** 「この人に送る」の送り先: ユーザー（U）・グループ（C）・複数人トーク（R） */
 const RECIPIENT_ID_RE = /^[UCR][0-9a-f]{32}$/;
 
@@ -98,6 +125,8 @@ Deno.serve(async (req: Request) => {
 
   let url: string;
   let body: Record<string, unknown>;
+  /** 送った相手の数（管理者のときだけ。画面に「管理者◯人に送りました」と出す） */
+  let recipients: number | undefined;
   if (mode === 'validate') {
     url = `${LINE_API}/validate/broadcast`;
     body = { messages };
@@ -117,11 +146,12 @@ Deno.serve(async (req: Request) => {
     url = `${LINE_API}/push`;
     body = { to, messages };
   } else if (mode === 'admins') {
-    // 管理者（DX委員など）の確認用。ID はリッチメニューの「管理者だけに反映」と同じ Secret から読む
-    const to = [...new Set((Deno.env.get('LINE_ADMIN_USER_IDS') ?? '').split(/[\s,]+/).filter((id) => USER_ID_RE.test(id)))];
+    // 管理者（DX委員など）の確認用。リッチメニューの「管理者だけに反映」と同じ一覧
+    const to = await adminUserIds();
     if (to.length === 0) {
-      return jsonResponse({ error: 'LINE_ADMIN_USER_IDS が設定されていません（管理者のユーザーIDをカンマ区切りで Supabase の Secrets に）' }, 500);
+      return jsonResponse({ error: '管理者が登録されていません（管理画面のマスタ →「テストの相手」で、管理者に印を付けてください）' }, 500);
     }
+    recipients = to.length;
     url = `${LINE_API}/multicast`;
     body = { to: to.slice(0, 500), messages };
   } else {
@@ -147,7 +177,7 @@ Deno.serve(async (req: Request) => {
     } catch {
       /* テキストのまま */
     }
-    return jsonResponse({ ok: res.ok, status: res.status, mode, line: detail }, res.ok ? 200 : res.status);
+    return jsonResponse({ ok: res.ok, status: res.status, mode, line: detail, ...(recipients !== undefined ? { recipients } : {}) }, res.ok ? 200 : res.status);
   } catch (error) {
     console.error('LINE API への送信に失敗:', error);
     return jsonResponse({ error: `LINE API への接続に失敗しました: ${String(error)}` }, 502);

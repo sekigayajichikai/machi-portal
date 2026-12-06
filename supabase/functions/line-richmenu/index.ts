@@ -16,7 +16,7 @@
  *   unlink_test     … 自分の紐づけを解除（既定に戻る）
  *   link_users      … { richMenuId, userIds[] } 複数ユーザーに一括で紐づけ（500人ずつ）
  *   unlink_users    … { userIds[] } 一括解除
- *   link_admins     … { richMenuId } 管理者（LINE_ADMIN_USER_IDS）にだけ紐づけ
+ *   link_admins     … { richMenuId } 管理者（マスタの「テストの相手」で印を付けた人。無ければ LINE_ADMIN_USER_IDS）にだけ紐づけ
  *   unlink_admins   … 管理者の紐づけを解除
  *   alias_list      … エイリアス（タブ切替用の別名）一覧
  *   alias_set       … { aliasId, richMenuId } エイリアスを作る／付け替える
@@ -124,16 +124,16 @@ Deno.serve(async (req: Request) => {
       case 'unlink_users':
       case 'link_admins':
       case 'unlink_admins': {
-        // 管理者（DX委員など）のIDは LINE_ADMIN_USER_IDS（カンマ区切り）にサーバー側で持つ
+        // 管理者（DX委員など）は line_test_recipients.is_admin（無ければ Secret LINE_ADMIN_USER_IDS）から読む
         const isAdminOp = op === 'link_admins' || op === 'unlink_admins';
         const source: unknown[] = isAdminOp
-          ? (Deno.env.get('LINE_ADMIN_USER_IDS') ?? '').split(/[\s,]+/)
+          ? await adminUserIds()
           : Array.isArray(p.userIds)
             ? p.userIds
             : [];
         const ids: string[] = source.filter((u: unknown): u is string => typeof u === 'string' && /^U[0-9a-f]{32}$/.test(u));
         if (ids.length === 0) {
-          return jsonResponse({ error: isAdminOp ? 'LINE_ADMIN_USER_IDS が設定されていません（管理者のユーザーIDをカンマ区切りで Secrets に）' : '有効なユーザーID（Uで始まる33文字）がありません' }, isAdminOp ? 500 : 400);
+          return jsonResponse({ error: isAdminOp ? '管理者が登録されていません（管理画面のマスタ →「テストの相手」で、管理者に印を付けてください）' : '有効なユーザーID（Uで始まる33文字）がありません' }, isAdminOp ? 500 : 400);
         }
         const isLink = op === 'link_users' || op === 'link_admins';
         if (isLink && !p.richMenuId) return jsonResponse({ error: 'richMenuId は必須です' }, 400);
@@ -178,3 +178,30 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: `LINE API への接続に失敗しました: ${String(error)}` }, 502);
   }
 });
+
+/**
+ * 管理者（DX委員など）の LINE ユーザーID。
+ * 管理画面のマスタ →「テストの相手」で「管理者」に印を付けた人（line_test_recipients.is_admin。2026-12-06）。
+ * 印の付いた人が1人もいない・列がまだ無いときは、以前の Secret LINE_ADMIN_USER_IDS（カンマ区切り）を使う。
+ */
+async function adminUserIds(): Promise<string[]> {
+  const url = Deno.env.get('SUPABASE_URL');
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (url && key) {
+    try {
+      const res = await fetch(`${url}/rest/v1/line_test_recipients?is_admin=eq.true&select=line_user_id`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+      });
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{ line_user_id?: unknown }>;
+        const ids = [...new Set(rows.map((r) => r.line_user_id).filter((id): id is string => typeof id === 'string' && /^U[0-9a-f]{32}$/.test(id)))];
+        if (ids.length > 0) return ids;
+      } else {
+        console.warn('管理者の一覧を読めませんでした（is_admin 列が未作成の可能性）:', res.status, await res.text());
+      }
+    } catch (e) {
+      console.warn('管理者の一覧を読めませんでした:', e);
+    }
+  }
+  return [...new Set((Deno.env.get('LINE_ADMIN_USER_IDS') ?? '').split(/[\s,]+/).filter((id) => /^U[0-9a-f]{32}$/.test(id)))];
+}

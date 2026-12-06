@@ -24,6 +24,8 @@ export interface LineSendResult {
   status: number;
   mode: LineSendMode;
   line: unknown;
+  /** 送った相手の数（管理者に送ったときだけ） */
+  recipients?: number;
 }
 
 /**
