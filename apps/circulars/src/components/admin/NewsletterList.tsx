@@ -8,7 +8,7 @@ import { PDFJS_DOC_OPTIONS } from '@/lib/pdfConfig';
 import React, { useEffect, useState } from 'react';
 import { getNewsletters, getArticlesByNewsletterId, deleteNewsletter, deleteArticle, addArticlesToNewsletter, publishNewsletter, unpublishNewsletter, duplicateNewsletterAsDraft, removePdfUrlFromNewsletter, updatePdfLabel, getPublisherNames, addPublisher, getAdminEventCards, addEventCard, updateEventCard, deleteEventCard, requestReview, cancelReview, type AdminEventCard } from '@cc-saas/shared';
 import { Newsletter, Article } from '@cc-saas/shared/types';
-import { FileText, Calendar, ChevronRight, ChevronUp, ChevronDown, GripVertical, ArrowLeft, Loader2, AlertCircle, Edit, Trash2, Scissors, Globe, EyeOff, Copy, Eye, X, Smartphone, Plus, Sparkles, ClipboardCheck, CheckCircle2, MessageSquareWarning, Pencil, Send } from 'lucide-react';
+import { FileText, Calendar, ChevronRight, ChevronUp, ChevronDown, GripVertical, ArrowLeft, AlertCircle, Edit, Trash2, Scissors, Globe, EyeOff, Copy, Eye, X, Smartphone, Plus, Sparkles, ClipboardCheck, CheckCircle2, MessageSquareWarning, Pencil, Send } from 'lucide-react';
 import { ArticleList } from './ArticleList';
 import { EventCandidateDialog } from './EventCandidateDialog';
 import { EventCardEditDialog } from './EventCardEditDialog';
@@ -19,7 +19,8 @@ import { ImageAssignmentDialog } from './ImageAssignmentDialog';
 import { getPendingImagesByNewsletterId } from '@cc-saas/shared/services/image/pendingImageService';
 import CircularsView from '../public/CircularsView';
 import { MOCK_CATEGORIES } from '@cc-saas/shared/constants';
-import { showToast, showError, appConfirm, appPrompt, appPromptEx, ProcessingIndicator } from '@/components/ui/feedback';
+import { showError, appConfirm, appPrompt, appPromptEx, ProcessingIndicator } from '@/components/ui/feedback';
+import { Button, btnClass, Badge, Panel, panelClass, Said, useSaid, Notice, DelayedSpinner, inputClass, areaClass } from '@/components/ui/kit';
 import { publicSiteUrl } from '@/lib/siteUrl';
 
 /**
@@ -42,6 +43,8 @@ interface NewsletterListProps {
   onEditNewsletter?: (newsletter: Newsletter & { article_count: number }) => void;
   /** PDF追加キャンセル時に戻る先のNewsletter ID */
   returnToNewsletterId?: string | null;
+  /** 回覧板が 1 つもないときの「追加」（ルール 6-4: 空のときは最初の操作のボタン） */
+  onCreateNew?: () => void;
 }
 
 /**
@@ -79,7 +82,9 @@ function toPdfEntries(raw: any[]): PdfEntry[] {
   return entries;
 }
 
-export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter, returnToNewsletterId }) => {
+export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter, returnToNewsletterId, onCreateNew }) => {
+  /** 押したボタンの横に出す知らせ（ルール 5-5。勝手に消える知らせは使わない） */
+  const { said, saidOf } = useSaid();
   const [newsletters, setNewsletters] = useState<(Newsletter & { article_count: number })[]>([]);
   const [selectedNewsletter, setSelectedNewsletter] = useState<Newsletter | null>(null);
   const [articles, setArticles] = useState<Article[]>([]);
@@ -270,33 +275,27 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
     });
   /**
    * 畳める欄の見出し。左端の「＞／∨」マーク付きで、見出しごと押すと畳む／開く（2026-10-27）。
-   * 畳んでいる間はマークを青にし、「畳んでいます（押すと開く）」を見出しと同じ濃さ・大きさで出す。
+   * 畳んでいる間は「折りたたみ中」を補足の大きさで添える（2026-12-06 UI ルール 2・4-1 に合わせて塗りをやめた）。
    * canCollapse が false のとき（中身が0件）はマーク無しのただの見出し。
    */
   const collapsibleHeading = (key: CollapsibleSection, canCollapse: boolean, label: string, content: React.ReactNode) => (
-    <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2 min-w-0">
+    <h2 className="text-xl font-bold leading-snug text-slate-800 flex items-center gap-2 min-w-0">
       {canCollapse ? (
         <button
           type="button"
           onClick={() => toggleCollapsed(key)}
           aria-expanded={!collapsed[key]}
-          title={collapsed[key] ? `${label}を開く` : `${label}を畳んで、下の欄をすぐ見られるようにする`}
-          className="flex items-center gap-2 -ml-2 px-2 py-1 rounded-lg hover:bg-slate-100 text-left"
+          data-label={label}
+          className="flex min-h-11 items-center gap-2 -ml-2 px-2 rounded-md hover:bg-slate-100 text-left"
         >
-          <span
-            className={`inline-flex items-center justify-center w-9 h-9 rounded-lg border-2 shrink-0 ${
-              collapsed[key] ? 'bg-primary-600 border-primary-600 text-white' : 'bg-white border-slate-500 text-slate-800'
-            }`}
-          >
-            {collapsed[key] ? <ChevronRight size={24} strokeWidth={3} /> : <ChevronDown size={24} strokeWidth={3} />}
-          </span>
+          {collapsed[key] ? <ChevronRight size={20} className="shrink-0" aria-hidden /> : <ChevronDown size={20} className="shrink-0" aria-hidden />}
           {content}
-          {collapsed[key] && <span className="text-base font-bold text-primary-700">畳んでいます（押すと開く）</span>}
+          {collapsed[key] && <span className="text-sm font-normal text-slate-600">折りたたみ中</span>}
         </button>
       ) : (
         content
       )}
-    </h3>
+    </h2>
   );
 
   /**
@@ -400,7 +399,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
       const updated = freshList.find((n) => n.id === selectedNewsletter?.id);
       if (updated) setSelectedNewsletter(updated as any);
 
-      showToast('記事を削除しました');
+      said('articles', '✓ 記事を削除しました');
       console.log('✅ handleArticleDelete完了');
     } catch (error: any) {
       console.error('❌ 記事削除エラー:', error);
@@ -425,7 +424,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
     const confirmed = await appConfirm({
       title: `「${newsletter.title}」を削除しますか？`,
       message: `記事数: ${newsletter.article_count}件\n記事と予定も一緒に削除します。間違えたときは「ゴミ箱」から元に戻せます。`,
-      confirmLabel: '削除する',
+      confirmLabel: '削除',
       danger: true,
     });
 
@@ -444,7 +443,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
         handleBackToList();
       }
 
-      showToast(`「${newsletter.title}」を削除しました`);
+      said('list', `✓ 「${newsletter.title}」を削除しました`);
     } catch (error: any) {
       console.error('❌ 削除エラー:', error);
       showError('削除できませんでした。時間をおいてもう一度お試しください。');
@@ -458,20 +457,18 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
     const isDraft = nl.status === 'draft';
     const isPublished = nl.status === 'published';
     /**
-     * ボタンの見た目は 2 種類だけにする。
-     * 主ボタン: 「そのときの次の一手」1 つだけに色を付ける（確認を依頼 → 公開する）。
-     * 副ボタン: 白地に枠線。幅が足りなければ折り返す（1 行に 7 個並んで潰れていた）。
+     * ボタンは共通部品（kit.tsx）を使う（UI ルール 4-1・4-2）。
+     * 主ボタン: 「そのときの次の一手」1 つだけ（確認を依頼 → 公開）。
+     * 副ボタン: 号の操作の中で 1 つだけ（「PDFを追加」か「編集」）。ほかは文字だけ。幅が足りなければ折り返す。
      * 文言は押しても変えない（「…しています…」で幅が動くのを防ぐ）。アイコンだけ回す。
      */
-    const btnSecondary = 'inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 font-medium text-sm whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed transition-colors';
-    const btnPrimary = 'inline-flex items-center gap-2 px-5 py-2.5 rounded-lg font-bold text-white whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed transition-colors';
 
     /** 記事を手で 1 つ足す（下書き・その場で直すとき） */
     const handleAddArticle = async () => {
       const title = await appPrompt({
         title: '記事のタイトルを入力',
         placeholder: '例: 秋祭りのお知らせ',
-        confirmLabel: '追加する',
+        confirmLabel: '追加',
       });
       if (!title?.trim()) return;
       setIsAddingArticle(true);
@@ -505,9 +502,9 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
     /** 公開中のまま、その場で直す（すぐ住民に見える） */
     const handleStartLiveEdit = async () => {
       if (!(await appConfirm({
-        title: '公開中の回覧板を、その場で直しますか？',
-        message: '記事やPDFの追加・手直しが、すぐ住民向けページに出ます。担当者の確認は通りません。大きく作り直すときは「編集用の下書きを作る」を使ってください。',
-        confirmLabel: 'その場で直す',
+        title: '公開中の回覧板の編集',
+        message: '記事やPDFの追加・手直しが、すぐ住民向けページに出ます。担当者の確認は通りません。大きく作り直すときは「下書きを作成」を使ってください。',
+        confirmLabel: '編集',
       }))) return;
       setLiveEditId(nl.id);
     };
@@ -517,7 +514,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
       if (!(await appConfirm({
         title: '公開版のコピーを下書きとして作成しますか？',
         message: '公開中の内容はそのまま表示され続けます。',
-        confirmLabel: 'コピーを作成する',
+        confirmLabel: '下書きを作成',
       }))) return;
       setIsDuplicating(true);
       try {
@@ -528,7 +525,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
         if (copyWithCount) {
           handleSelectNewsletter(copyWithCount);
         }
-        showToast(`「${copy.title}」の編集用コピーを作成しました`);
+        // 作った下書きの画面に切り替わるので、知らせは出さない（ルール 1-5）
       } catch (error) {
         console.error('コピー作成エラー:', error);
         showError('コピーを作成できませんでした。時間をおいてもう一度お試しください。');
@@ -546,7 +543,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
       if (!(await appConfirm({
         title: '担当者に確認を依頼しますか？',
         message: '確認リンクが発行されるので、LINEやメールで担当者に送ってください。',
-        confirmLabel: '依頼する',
+        confirmLabel: '依頼',
       }))) return;
       setIsRequestingReview(true);
       try {
@@ -571,7 +568,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
         message: isDev
           ? '今は開発環境ですが、本番と同じデータベースに接続しています。公開すると本番サイトにも即反映されます。本当に公開しますか？'
           : '公開すると住民に表示されます。',
-        confirmLabel: isDev ? '本番に公開する' : '公開する',
+        confirmLabel: isDev ? '本番に公開' : '公開',
         danger: isDev,
       }))) return;
       setIsPublishing(true);
@@ -579,7 +576,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
         const updated = await publishNewsletter(nl.id);
         setSelectedNewsletter({ ...nl, ...updated } as any);
         setNewsletters((prev) => prev.map((n) => n.id === updated.id ? { ...n, ...updated } : n));
-        showToast('公開しました。住民向けページに表示されています。');
+        said('publish', '✓ 公開しました。住民向けページに表示されています。');
       } catch (error) {
         console.error('公開エラー:', error);
         showError('公開できませんでした。時間をおいてもう一度お試しください。');
@@ -600,7 +597,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
         const updated = await unpublishNewsletter(nl.id);
         setSelectedNewsletter({ ...nl, ...updated } as any);
         setNewsletters((prev) => prev.map((n) => n.id === updated.id ? { ...n, ...updated } : n));
-        showToast('非公開にしました。住民向けページには表示されません。');
+        said('publish', '✓ 非公開にしました。住民向けページには表示されません。');
       } catch (error) {
         console.error('非公開エラー:', error);
         showError('非公開にできませんでした。時間をおいてもう一度お試しください。');
@@ -609,19 +606,26 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
       }
     };
 
-    /** 上段右に出す「次の一手」。下書き: 確認を依頼 → 承認後: 公開する。公開中: 非公開にする（控えめ） */
+    /** 上段右に出す「次の一手」。下書き: 確認を依頼 → 承認後: 公開。公開中: 非公開にする（控えめ・文字だけ） */
     const primaryAction = (() => {
       if (isDraft && nl.review_status === 'approved') {
         return (
-          <button
-            onClick={handlePublish}
-            disabled={articles.length === 0 || isPublishing}
-            className={`${btnPrimary} bg-green-600 hover:bg-green-700`}
-            title={articles.length === 0 ? '記事が1つもないため公開できません' : '住民向けページに公開する'}
+          <Button
+            variant="primary"
+            busy={isPublishing}
+            icon={<Globe size={16} aria-hidden />}
+            onClick={() => {
+              // 記事が無いときは押したところで理由を伝える（ボタンは無効にしない。ルール 4-4）
+              if (articles.length === 0) {
+                said('publish', '記事が1つもないため公開できません。記事を追加してください。');
+                return;
+              }
+              said('publish', null);
+              handlePublish();
+            }}
           >
-            {isPublishing ? <Loader2 size={18} className="animate-spin" /> : <Globe size={18} />}
-            公開する
-          </button>
+            公開
+          </Button>
         );
       }
       if (isDraft) {
@@ -629,185 +633,167 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
           : nl.review_status === 'changes_requested' ? '再度確認を依頼'
           : '確認を依頼';
         return (
-          <button
-            onClick={handleRequestReview}
-            disabled={articles.length === 0 || isRequestingReview}
-            className={`${btnPrimary} bg-primary-600 hover:bg-primary-700`}
-            title={articles.length === 0 ? '記事が1つもないため依頼できません' : '担当者に公開前の確認を依頼'}
+          <Button
+            variant="primary"
+            busy={isRequestingReview}
+            icon={<ClipboardCheck size={16} aria-hidden />}
+            onClick={() => {
+              if (articles.length === 0) {
+                said('publish', '記事が1つもないため依頼できません。記事を追加してください。');
+                return;
+              }
+              said('publish', null);
+              handleRequestReview();
+            }}
           >
-            {isRequestingReview ? <Loader2 size={18} className="animate-spin" /> : <ClipboardCheck size={18} />}
             {label}
-          </button>
+          </Button>
         );
       }
       if (isPublished) {
         return (
-          <button
-            onClick={handleUnpublish}
-            disabled={isUnpublishing}
-            className={`${btnSecondary} border-orange-300 text-orange-700 hover:bg-orange-50`}
-            title="住民向けページから下げる"
-          >
-            {isUnpublishing ? <Loader2 size={16} className="animate-spin" /> : <EyeOff size={16} />}
+          <Button variant="text" busy={isUnpublishing} icon={<EyeOff size={16} aria-hidden />} onClick={handleUnpublish}>
             非公開にする
-          </button>
+          </Button>
         );
       }
       return null;
     })();
-    return (
-      <div className="space-y-4">
-        {/* 一覧へ戻る */}
-        <button
-          onClick={handleBackToList}
-          className="flex items-center gap-2 text-primary-600 hover:text-primary-800 font-medium transition-colors"
-        >
-          <ArrowLeft size={18} />
-          一覧に戻る
-        </button>
 
-        {/* 回覧板の名前・状態と操作。上段右は「そのときの次の一手」1つだけ。下段は副ボタン（折り返し可） */}
-        <div className="bg-white p-6 rounded-xl shadow border border-slate-200">
-          <div className="flex items-start justify-between gap-4 flex-wrap">
+    /** 号の状態の札。1 つの号に札は 1 枚（ルール 4-5）。確認の状態は下書きのときだけあるので、あれば下書きの代わりに出す */
+    const statusBadge = isPublished ? <Badge tone="green">公開中</Badge>
+      : isDraft && nl.review_status === 'approved' ? <Badge tone="green">承認済み</Badge>
+      : isDraft && nl.review_status === 'pending' ? <Badge tone="blue">確認待ち</Badge>
+      : isDraft && nl.review_status ? <Badge tone="yellow">修正依頼</Badge>
+      : isDraft ? <Badge tone="grey">下書き</Badge>
+      : <Badge tone="grey">アーカイブ</Badge>;
+
+    return (
+      <div className="space-y-6">
+        {/* 一覧へ戻る */}
+        <Button variant="text" icon={<ArrowLeft size={16} aria-hidden />} onClick={handleBackToList}>
+          一覧に戻る
+        </Button>
+
+        {/* 回覧板の名前・状態と操作。右上は「そのときの次の一手」1つだけ。下段は副 1 つと文字だけのボタン（折り返し可） */}
+        <section className={panelClass}>
+          <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-2xl font-bold text-slate-800">{nl.title}</h2>
-                <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                  isPublished ? 'bg-green-100 text-green-700' : isDraft ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-700'
-                }`}>
-                  {isPublished ? '公開中' : isDraft ? '下書き' : 'アーカイブ'}
-                </span>
-                {nl.parent_id && isDraft && (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700">編集版</span>
-                )}
-                {isDraft && nl.review_status && (
-                  <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                    nl.review_status === 'approved' ? 'bg-green-100 text-green-700'
-                      : nl.review_status === 'pending' ? 'bg-amber-100 text-amber-700'
-                      : 'bg-orange-100 text-orange-700'
-                  }`}>
-                    {nl.review_status === 'approved' ? '承認済み' : nl.review_status === 'pending' ? '確認待ち' : '修正依頼あり'}
-                  </span>
-                )}
+                <h2 className="text-xl font-bold leading-snug text-slate-800">{nl.title}</h2>
+                {statusBadge}
+                {nl.parent_id && isDraft && <span className="text-sm text-slate-600">編集版</span>}
               </div>
               <div className="flex items-center gap-4 text-sm text-slate-600 mt-2 flex-wrap">
                 <span className="flex items-center gap-1">
-                  <Calendar size={14} />
+                  <Calendar size={16} aria-hidden />
                   {new Date(nl.created_at).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' })}
                 </span>
                 <span className="flex items-center gap-1">
-                  <FileText size={14} />
+                  <FileText size={16} aria-hidden />
                   {articles.length}件の記事
                 </span>
                 <span className="flex items-center gap-1">
-                  <FileText size={14} />
+                  <FileText size={16} aria-hidden />
                   {nl.source_pdf_urls?.length || 0}件のPDF
                 </span>
               </div>
             </div>
-            {primaryAction}
+            {primaryAction && (
+              <div className="flex flex-col gap-2 md:items-end">
+                {primaryAction}
+                <Said text={saidOf('publish')} />
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap mt-4 pt-4 border-t border-slate-100">
+          <div className="flex items-center gap-2 flex-wrap mt-4 pt-4 border-t border-slate-200">
             {onEditNewsletter && canEdit && (
-              <button
-                onClick={() => onEditNewsletter(nl as Newsletter & { article_count: number })}
-                className={btnSecondary}
-                title="回覧板のPDFを読み取って記事にする"
-              >
-                <Edit size={16} />
+              <Button icon={<Edit size={16} aria-hidden />} onClick={() => onEditNewsletter(nl as Newsletter & { article_count: number })}>
                 PDFを追加
-              </button>
-            )}
-            {canEdit && (
-              <button onClick={handleAddArticle} disabled={isAddingArticle} className={btnSecondary} title="PDFを使わずに記事を1つ足す">
-                {isAddingArticle ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
-                記事を追加
-              </button>
-            )}
-            {hasPdf && canEdit && (
-              <button onClick={() => setShowArticleCrop(true)} className={btnSecondary} title="PDFから記事抽出・画像追加">
-                <Scissors size={16} />
-                PDFの切り抜き
-              </button>
-            )}
-            {pendingImageCount > 0 && canEdit && (
-              <button
-                onClick={() => setShowImageAssign(true)}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-amber-900 bg-amber-100 border-2 border-amber-300 rounded-lg hover:bg-amber-200 transition"
-                title="Google Drive の pic フォルダから自動で入った写真を、この号の記事に付けます（切り抜きもできます）"
-              >
-                📷 Drive の写真を記事に付ける（{pendingImageCount}枚）
-              </button>
+              </Button>
             )}
             {isPublished && liveEditId !== nl.id && (
-              <button onClick={handleStartLiveEdit} className={btnSecondary} title="公開中のまま、記事やPDFを追加・手直しする">
-                <Pencil size={16} />
-                その場で直す
-              </button>
+              <Button icon={<Pencil size={16} aria-hidden />} onClick={handleStartLiveEdit}>
+                編集
+              </Button>
+            )}
+            {canEdit && (
+              <Button variant="text" busy={isAddingArticle} icon={<Plus size={16} aria-hidden />} onClick={handleAddArticle}>
+                記事を追加
+              </Button>
+            )}
+            {hasPdf && canEdit && (
+              <Button variant="text" icon={<Scissors size={16} aria-hidden />} onClick={() => setShowArticleCrop(true)}>
+                PDFの切り抜き
+              </Button>
+            )}
+            {pendingImageCount > 0 && canEdit && (
+              <Button variant="text" onClick={() => setShowImageAssign(true)}>
+                写真を付ける
+                <Badge tone="blue">Drive {pendingImageCount}枚</Badge>
+              </Button>
             )}
             {isPublished && (
-              <button onClick={handleDuplicate} disabled={isDuplicating} className={btnSecondary} title="公開中のものはそのままに、直すための下書きを1つ作ります">
-                {isDuplicating ? <Loader2 size={16} className="animate-spin" /> : <Copy size={16} />}
-                編集用の下書きを作る
-              </button>
+              <Button variant="text" busy={isDuplicating} icon={<Copy size={16} aria-hidden />} onClick={handleDuplicate}>
+                下書きを作成
+              </Button>
             )}
-            <button onClick={() => setShowPreview(true)} className={btnSecondary} title="住民に見える形で確かめる（公開はされません）">
-              <Smartphone size={16} />
+            <Button variant="text" icon={<Smartphone size={16} aria-hidden />} onClick={() => setShowPreview(true)}>
               住民の画面で見る
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="text"
+              className="ml-auto text-slate-700"
+              icon={<Trash2 size={16} aria-hidden />}
               onClick={() => handleDeleteNewsletter(nl as Newsletter & { article_count: number })}
-              className="ml-auto inline-flex items-center gap-1 px-2 py-2 text-sm text-slate-400 hover:text-red-600 whitespace-nowrap shrink-0 transition-colors"
-              title="この回覧板を削除（ゴミ箱から戻せます）"
             >
-              <Trash2 size={16} />
               削除
-            </button>
+            </Button>
           </div>
-        </div>
+          {/* マウスを乗せたときだけ出ていた説明を、いつも見える 1 文にした（ルール 7-6） */}
+          {isPublished && liveEditId !== nl.id && (
+            <p className="mt-2 text-sm text-slate-600">「編集」は公開中のまま直します（すぐ住民に見えます）。大きく直すときは「下書きを作成」を使います。</p>
+          )}
+          {pendingImageCount > 0 && canEdit && (
+            <p className="mt-2 text-sm text-slate-600">Google Drive の pic フォルダから入った写真が {pendingImageCount} 枚あります。「写真を付ける」で記事に付けます。</p>
+          )}
+        </section>
 
         {/* まだ確認を依頼していないとき（ここが抜けていて、公開ボタンが押せない理由が分からなかった） */}
         {selectedNewsletter.status === 'draft' && !selectedNewsletter.review_status && (
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-start gap-3">
-            <ClipboardCheck size={20} className="text-slate-500 flex-shrink-0 mt-0.5" />
-            <div className="text-sm text-slate-700">
+          <Notice tone="info" className="flex items-start gap-2">
+            <ClipboardCheck size={16} className="mt-1 shrink-0" aria-hidden />
+            <div>
               <p className="font-bold">
-                {articles.length === 0 ? 'まだ記事がありません' : '公開するには、担当者の確認が必要です'}
+                {articles.length === 0 ? '記事はありません。' : '公開するには、担当者の確認が必要です。'}
               </p>
               <p className="mt-1">
-                {articles.length === 0 ? (
-                  <>
-                    上の「PDFを追加」から回覧板のPDFを読み取るか、「記事を追加」で手で足してください。
-                    記事が1つもないと、確認の依頼も公開もできません。
-                  </>
-                ) : (
-                  <>
-                    右上の「確認を依頼」を押すと確認リンクが出ます。それを担当の方に送り、
-                    承認されると右上のボタンが「公開する」に変わります。
-                  </>
-                )}
+                {articles.length === 0
+                  ? '「PDFを追加」か「記事を追加」で記事を入れると、確認の依頼と公開ができます。'
+                  : '「確認を依頼」で出る確認リンクを担当者に送り、承認されると「公開」に変わります。'}
               </p>
             </div>
-          </div>
+          </Notice>
         )}
 
         {/* 担当者確認の状況バナー（下書きのみ） */}
         {selectedNewsletter.status === 'draft' && selectedNewsletter.review_status === 'pending' && (
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
-            <ClipboardCheck size={20} className="text-amber-600 flex-shrink-0 mt-0.5" />
-            <div className="text-sm text-amber-800">
-              <p className="font-bold">担当者の確認待ちです</p>
+          <Notice tone="info" className="flex items-start gap-2">
+            <ClipboardCheck size={16} className="mt-1 shrink-0" aria-hidden />
+            <div>
+              <p className="font-bold">担当者の確認待ち</p>
               <p className="mt-1">
-                まだ送っていなければ、右上の「確認リンクを表示」から LINE で担当者に送ってください。
-                承認されると右上のボタンが「公開する」に変わります。
+                まだ送っていなければ、「確認リンクを表示」から LINE で担当者に送ってください。承認されると「公開」に変わります。
               </p>
-              <button
+              <Button
+                variant="text"
+                className="-ml-2 mt-1"
                 onClick={async () => {
                   if (!(await appConfirm({
-                    title: '確認依頼を取り下げますか？',
+                    title: '確認依頼を取り消しますか？',
                     message: '送ったリンクは無効になります。',
-                    confirmLabel: '取り下げる',
+                    confirmLabel: '取り消す',
                   }))) return;
                   try {
                     const updated = await cancelReview(selectedNewsletter.id);
@@ -815,93 +801,91 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                     setNewsletters((prev) => prev.map((n) => n.id === updated.id ? { ...n, ...updated } : n));
                   } catch (error) {
                     console.error('取り下げエラー:', error);
-                    showError('確認依頼を取り下げられませんでした。時間をおいてもう一度お試しください。');
+                    showError('確認依頼を取り消せませんでした。時間をおいてもう一度お試しください。');
                   }
                 }}
-                className="mt-2 text-amber-700 underline hover:text-amber-900"
               >
-                確認依頼を取り下げる
-              </button>
+                確認依頼を取り消す
+              </Button>
             </div>
-          </div>
+          </Notice>
         )}
         {selectedNewsletter.status === 'draft' && selectedNewsletter.review_status === 'approved' && (
-          <div className="bg-green-50 border border-green-200 rounded-xl p-4 flex items-start gap-3">
-            <CheckCircle2 size={20} className="text-green-600 flex-shrink-0 mt-0.5" />
-            <div className="text-sm text-green-800">
+          <Notice tone="ok" className="flex items-start gap-2">
+            <CheckCircle2 size={16} className="mt-1 shrink-0" aria-hidden />
+            <div className="min-w-0">
               <p className="font-bold">
-                承認済みです
+                承認済み
                 {selectedNewsletter.reviewer_name ? `（${selectedNewsletter.reviewer_name}さん）` : ''}
                 {selectedNewsletter.reviewed_at ? ` ・ ${new Date(selectedNewsletter.reviewed_at).toLocaleString('ja-JP')}` : ''}
               </p>
-              <p className="mt-1">右上の「公開する」から公開できます。</p>
+              <p className="mt-1">「公開」から公開できます。</p>
               {selectedNewsletter.review_comment && (
-                <p className="mt-2 p-2 bg-white rounded-lg whitespace-pre-wrap text-slate-700">{selectedNewsletter.review_comment}</p>
+                <p className="mt-2 p-2 bg-white rounded-md whitespace-pre-wrap text-slate-800">{selectedNewsletter.review_comment}</p>
               )}
             </div>
-          </div>
+          </Notice>
         )}
         {selectedNewsletter.status === 'draft' && selectedNewsletter.review_status === 'changes_requested' && (
-          <div className="bg-orange-50 border border-orange-200 rounded-xl p-4 flex items-start gap-3">
-            <MessageSquareWarning size={20} className="text-orange-600 flex-shrink-0 mt-0.5" />
-            <div className="text-sm text-orange-800">
+          <Notice tone="warn" className="flex items-start gap-2">
+            <MessageSquareWarning size={16} className="mt-1 shrink-0" aria-hidden />
+            <div className="min-w-0">
               <p className="font-bold">
-                修正依頼が届いています
+                修正依頼
                 {selectedNewsletter.reviewer_name ? `（${selectedNewsletter.reviewer_name}さん）` : ''}
                 {selectedNewsletter.reviewed_at ? ` ・ ${new Date(selectedNewsletter.reviewed_at).toLocaleString('ja-JP')}` : ''}
               </p>
               {selectedNewsletter.review_comment && (
-                <p className="mt-2 p-2 bg-white rounded-lg whitespace-pre-wrap text-slate-700">{selectedNewsletter.review_comment}</p>
+                <p className="mt-2 p-2 bg-white rounded-md whitespace-pre-wrap text-slate-800">{selectedNewsletter.review_comment}</p>
               )}
               <p className="mt-2">修正が終わったら「再度確認を依頼」で新しいリンクを送ってください。</p>
             </div>
-          </div>
+          </Notice>
         )}
 
-        {/* その場で直しているときの知らせ */}
+        {/* 公開中のまま編集しているときの知らせ */}
         {selectedNewsletter.status === 'published' && liveEditId === selectedNewsletter.id && (
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start justify-between gap-3">
-            <div className="text-sm text-amber-800">
-              <p className="font-bold flex items-center gap-2"><Pencil size={16} />公開中の回覧板を、その場で直しています</p>
+          <Notice tone="warn" className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+            <div>
+              <p className="font-bold flex items-center gap-2"><Pencil size={16} aria-hidden />公開中の回覧板を編集中</p>
               <p className="mt-1">記事やPDFの追加・手直しは、保存したときにすぐ住民向けページに出ます。</p>
             </div>
-            <button
-              onClick={() => setLiveEditId(null)}
-              className="shrink-0 px-3 py-1.5 text-sm bg-white border border-amber-300 text-amber-800 rounded-lg hover:bg-amber-100 font-medium"
-            >
-              直し終わる
-            </button>
-          </div>
+            <Button className="shrink-0" onClick={() => setLiveEditId(null)}>
+              編集を終了
+            </Button>
+          </Notice>
         )}
 
         {/* 編集コピーバナー */}
         {selectedNewsletter.parent_id && selectedNewsletter.status === 'draft' && (
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="font-bold text-blue-900 flex items-center gap-2">
-                  <Edit size={16} />
-                  公開版の編集コピーです
-                </p>
-                <p className="text-sm text-blue-700 mt-1">
-                  公開中の内容は変更されません。編集が完了したら「公開する」で差し替えてください。
-                </p>
-              </div>
-            </div>
+          <Notice tone="info">
+            <p className="font-bold flex items-center gap-2">
+              <Edit size={16} aria-hidden />
+              公開版の編集コピー
+            </p>
+            <p className="mt-1">
+              公開中の内容は変更されません。編集が終わったら「公開」で差し替えてください。
+            </p>
 
-            {/* 編集中 / 公開版 タブ */}
-            <div className="flex gap-2 mt-3">
+            {/* 編集中 / 公開版 タブ（同じ号の見方の切り替え。ルール 6-1） */}
+            <div className="flex gap-2 mt-2 flex-wrap" role="tablist">
               <button
+                type="button"
+                role="tab"
+                aria-selected={!viewingPublished}
                 onClick={() => setViewingPublished(false)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
+                className={`min-h-11 px-4 rounded-md border text-base transition ${
                   !viewingPublished
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-white text-blue-700 border border-blue-300 hover:bg-blue-100'
+                    ? 'border-primary-600 bg-primary-50 font-bold text-primary-800'
+                    : 'border-slate-400 bg-white text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 編集中の内容
               </button>
               <button
+                type="button"
+                role="tab"
+                aria-selected={viewingPublished}
                 onClick={async () => {
                   if (publishedArticles.length === 0 && selectedNewsletter.parent_id) {
                     try {
@@ -913,47 +897,50 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                   }
                   setViewingPublished(true);
                 }}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
+                className={`min-h-11 px-4 rounded-md border text-base transition ${
                   viewingPublished
-                    ? 'bg-green-600 text-white'
-                    : 'bg-white text-green-700 border border-green-300 hover:bg-green-100'
+                    ? 'border-primary-600 bg-primary-50 font-bold text-primary-800'
+                    : 'border-slate-400 bg-white text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 現在の公開版
               </button>
             </div>
-          </div>
+          </Notice>
         )}
 
         {/* エラー表示 */}
         {error && (
-          <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
-            <AlertCircle size={20} className="text-red-600 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="font-medium text-red-800">エラー</p>
-              <p className="text-sm text-red-600 mt-1">{error}</p>
-            </div>
-          </div>
+          <Notice tone="error" className="flex items-start gap-2">
+            <AlertCircle size={16} className="mt-1 shrink-0" aria-hidden />
+            <p>{error}</p>
+          </Notice>
         )}
 
         {/* イベントカード管理 */}
-        <div className="bg-white p-6 rounded-xl shadow border border-slate-200">
-          <div className="flex items-center justify-between mb-3">
-            {collapsibleHeading('events', eventCards.length > 0, '予定', <>🗓️ 今後の予定 ({eventCards.length}件)</>)}
+        <section className={panelClass}>
+          <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            {collapsibleHeading('events', eventCards.length > 0, '予定', <>今後の予定（{eventCards.length}件）</>)}
             {/* イベントカードは予定情報のメンテナンスなので公開後も編集可能 */}
-            <div className="flex items-center gap-3 flex-wrap justify-end">
-              <button
-                onClick={() => setShowEventExtract(true)}
-                disabled={
-                  articles.length === 0 &&
-                  !((selectedNewsletter.source_pdf_urls?.length || 0) > 0 || selectedNewsletter.source_pdf_url)
-                }
-                className="text-sm text-primary-600 hover:text-primary-800 font-medium flex items-center gap-1 disabled:opacity-40"
-                title="記事と添付PDFから予定の候補をAIで抽出します"
+            <div className="flex items-center gap-2 flex-wrap">
+              <Said text={saidOf('events')} />
+              <Button
+                icon={<Sparkles size={16} aria-hidden />}
+                onClick={() => {
+                  // 記事もPDFも無いときは押したところで理由を伝える（ボタンは無効にしない。ルール 4-4）
+                  if (articles.length === 0 && !((selectedNewsletter.source_pdf_urls?.length || 0) > 0 || selectedNewsletter.source_pdf_url)) {
+                    said('events', '記事かPDFを追加すると、予定を抽出できます。');
+                    return;
+                  }
+                  said('events', null);
+                  setShowEventExtract(true);
+                }}
               >
-                <Sparkles size={16} /> AIで抽出
-              </button>
-              <button
+                AIで抽出
+              </Button>
+              <Button
+                variant="text"
+                icon={<Plus size={16} aria-hidden />}
                 onClick={async () => {
                   // 名前だけ聞いて作り、日付・時間・場所などは予定タブと同じ編集ダイアログで入れる（B4）
                   const title = await appPrompt({
@@ -977,10 +964,9 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                     setEditingCardId(card.id);
                   } catch (error) { console.error('イベント追加エラー:', error); showError('予定を追加できませんでした。時間をおいてもう一度お試しください。'); }
                 }}
-                className="text-sm text-primary-600 hover:text-primary-800 font-medium flex items-center gap-1"
               >
-                <Plus size={16} /> 追加
-              </button>
+                追加
+              </Button>
             </div>
           </div>
           {/* 編集コピーでは公開版の予定を出している。その説明 */}
@@ -988,33 +974,34 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
             const inheritedCount = eventCards.filter((c) => c.newsletter_id !== selectedNewsletter.id).length;
             const ownCount = eventCards.length - inheritedCount;
             return (
-              <p className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
-                公開中の号の予定 {inheritedCount}件を表示しています。「公開する」で差し替えると、そのまま新しい号に引き継がれます（入れ直しは不要です）。
-                ここで予定を直すと、すぐ住民向けページに出ます。
-                {ownCount > 0 && ` この編集コピーで足した予定が ${ownCount}件あります（「編集コピー」の印）。`}
-              </p>
+              <Notice tone="info" className="mb-4">
+                公開中の号の予定 {inheritedCount}件を表示しています。「公開」で差し替えると、そのまま新しい号に引き継がれます（入れ直しは不要です）。
+                ここで予定を編集すると、すぐ住民向けページに出ます。
+                {ownCount > 0 && ` この編集コピーで追加した予定が ${ownCount}件あります（「編集コピー」の札。公開するまで住民向けページには出ません）。`}
+              </Notice>
             );
           })()}
           {/* AIで予定を取り込んだ直後の注意: 別の号との重複・日時の間違いは予定タブで確かめる */}
           {eventsJustImported && (
-            <div className="mb-3 rounded-lg border-2 border-amber-300 bg-amber-50 px-4 py-3 flex flex-wrap items-start gap-3 text-sm">
-              <AlertCircle size={20} className="text-amber-700 shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-[16rem]">
-                <p className="font-bold text-amber-900">予定を取り込みました。次に「予定」タブで確認してください。</p>
-                <p className="text-amber-800 mt-1">
-                  同じ催しが前の号（行事予定表など）にも入っていて二重になっていないか、日付・時間が紙面と合っているか、を見てください。
-                  二重なら片方を削除（ゴミ箱から戻せます）、由来PDFや記事リンクは残す方に付け直します。
-                </p>
+            <Notice tone="warn" className="mb-4 flex flex-col gap-2 md:flex-row md:items-start">
+              <div className="flex min-w-0 flex-1 items-start gap-2">
+                <AlertCircle size={16} className="mt-1 shrink-0" aria-hidden />
+                <div className="min-w-0">
+                  <p className="font-bold">予定を取り込みました。「予定」の画面で確認してください。</p>
+                  <p className="mt-1">
+                    前の号（行事予定表など）と二重になっていないか、日付・時間が紙面と合っているかを見てください。二重なら片方を削除します（ゴミ箱から戻せます）。
+                  </p>
+                </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <a href="/admin?mode=events" className="px-4 py-2 text-sm font-bold text-white bg-amber-600 rounded-lg hover:bg-amber-700">
-                  予定タブを開く
+                <a href="/admin?mode=events" className={btnClass('secondary')}>
+                  予定を開く
                 </a>
-                <button onClick={() => setEventsJustImported(false)} className="p-2 text-amber-700 hover:bg-amber-100 rounded-lg" title="閉じる">
-                  <X size={16} />
-                </button>
+                <Button variant="text" className="w-11 px-0" aria-label="閉じる" onClick={() => setEventsJustImported(false)}>
+                  <X size={16} aria-hidden />
+                </Button>
               </div>
-            </div>
+            </Notice>
           )}
           {showEventExtract && selectedNewsletter && (
             <EventCandidateDialog
@@ -1040,92 +1027,85 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
           {collapsed.events && eventCards.length > 0 ? null : (
             <>
           {eventCards.length === 0 ? (
-            <p className="text-sm text-slate-400 text-center py-4">予定がありません</p>
+            <p className="text-base text-slate-600">予定はありません。</p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               {eventCards.map((card) => {
                 const linkedArticle = card.linked_article;
                 /** リンク記事が別の号の記事なら、その号名を添える */
                 const linkedFrom = linkedArticle && linkedArticle.newsletter_id !== card.newsletter_id ? card.linked_article_newsletter_title : null;
                 return (
-                  <div key={card.id} className="flex items-center justify-between p-2 bg-slate-50 rounded-lg group">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-baseline gap-2 flex-wrap">
-                        <span className="text-sm font-bold text-blue-600 shrink-0">{card.event_date || '日付未定'}</span>
-                        {card.event_time && <span className="text-xs text-slate-500 shrink-0">{card.event_time}</span>}
-                        <span className="text-sm font-medium text-slate-800 truncate">{card.title}</span>
-                        {editCopyParentId(selectedNewsletter) && card.newsletter_id === selectedNewsletter.id && (
-                          <span className="shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700" title="この編集コピーで足した予定。公開するまで住民向けページには出ません">編集コピー</span>
-                        )}
-                      </div>
-                      {(card.event_location || card.organizer) && (
-                        <p className="text-xs text-slate-400 truncate">
-                          {card.event_location && `📍 ${card.event_location}`}
-                          {card.event_location && card.organizer && '　'}
-                          {card.organizer && `🏛 ${card.organizer}`}
-                        </p>
-                      )}
-                      {card.description && (
-                        <p className="text-xs text-slate-500 truncate" title={card.description}>
-                          {card.weekly_topic ? '⭐ ' : ''}{card.description}
-                        </p>
-                      )}
-                      {card.digest_exclude && (
-                        <p className="text-[11px] text-slate-400" title="週次LINE配信には載りません（カレンダーには載ります）">🚫 週次配信に載せない</p>
-                      )}
-                      {linkedArticle ? (
-                        <p className="text-xs text-primary-600 mt-0.5 flex items-center gap-2">
-                          <span className="truncate">🔗 {linkedArticle.title}</span>
-                          {linkedFrom && <span className="shrink-0 text-[11px] text-slate-400">（{linkedFrom}）</span>}
-                          <button
-                            onClick={async () => {
-                              if (!(await appConfirm({
-                                title: `「${card.title}」の記事リンクを解除しますか？`,
-                                message: '読者側の「詳しく読む」表示が消えます。',
-                                confirmLabel: '解除する',
-                              }))) return;
-                              await updateEventCard(card.id, { linked_article_id: null });
-                              await reloadEventCards(selectedNewsletter.id);
-                            }}
-                            className="text-slate-400 hover:text-red-500 shrink-0"
-                            title="記事リンクを解除"
-                          >
-                            解除
-                          </button>
-                        </p>
-                      ) : (
-                        <button
-                          onClick={() => setEditingCardId(card.id)}
-                          className="text-xs text-amber-600 hover:text-amber-800 mt-0.5"
-                          title="編集ダイアログで、公開中のすべての回覧板の記事から選べます"
-                        >
-                          ＋ 記事をリンク
-                        </button>
+                  <div key={card.id} className="flex min-w-0 flex-col gap-1 rounded-md bg-slate-100 p-2">
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-primary-700 shrink-0">{card.event_date || '日付未定'}</span>
+                      {card.event_time && <span className="text-sm text-slate-600 shrink-0">{card.event_time}</span>}
+                      {editCopyParentId(selectedNewsletter) && card.newsletter_id === selectedNewsletter.id && (
+                        <Badge tone="blue">編集コピー</Badge>
                       )}
                     </div>
-                    <div className="flex items-center shrink-0">
-                      <button
-                        onClick={() => setEditingCardId(card.id)}
-                        className="p-1.5 text-slate-400 hover:text-primary-600 opacity-0 group-hover:opacity-100 transition"
-                        title="編集"
-                      >
-                        <Edit size={14} />
-                      </button>
-                      <button
+                    <p className="text-base font-bold text-slate-800 break-words">{card.title}</p>
+                    {(card.event_location || card.organizer) && (
+                      <p className="text-sm text-slate-600 truncate">
+                        {card.event_location && `📍 ${card.event_location}`}
+                        {card.event_location && card.organizer && '　'}
+                        {card.organizer && `🏛 ${card.organizer}`}
+                      </p>
+                    )}
+                    {card.description && (
+                      <p className="text-sm text-slate-600 line-clamp-2">
+                        {card.weekly_topic ? '⭐ ' : ''}{card.description}
+                      </p>
+                    )}
+                    {card.digest_exclude && (
+                      <p className="text-sm text-slate-600">週次配信に載せない（カレンダーには載せる）</p>
+                    )}
+                    {linkedArticle && (
+                      <p className="text-sm text-slate-700 flex items-center gap-1 min-w-0">
+                        <span className="truncate">🔗 {linkedArticle.title}</span>
+                        {linkedFrom && <span className="shrink-0 text-slate-600">（{linkedFrom}）</span>}
+                      </p>
+                    )}
+                    {/* 行の操作は 3 つまで・文字だけ（ルール 4-2）。マウスを乗せなくても見えるようにした（ルール 7-6） */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {linkedArticle ? (
+                        <Button
+                          variant="text"
+                          onClick={async () => {
+                            if (!(await appConfirm({
+                              title: `「${card.title}」の記事リンクを解除しますか？`,
+                              message: '読者側の「詳しく読む」表示が消えます。',
+                              confirmLabel: '解除',
+                            }))) return;
+                            await updateEventCard(card.id, { linked_article_id: null });
+                            await reloadEventCards(selectedNewsletter.id);
+                          }}
+                        >
+                          リンクを解除
+                        </Button>
+                      ) : (
+                        <Button variant="text" onClick={() => setEditingCardId(card.id)}>
+                          記事をリンク
+                        </Button>
+                      )}
+                      <Button variant="text" icon={<Edit size={16} aria-hidden />} onClick={() => setEditingCardId(card.id)}>
+                        編集
+                      </Button>
+                      <Button
+                        variant="text"
+                        className="text-slate-700"
+                        icon={<Trash2 size={16} aria-hidden />}
                         onClick={async () => {
                           if (!(await appConfirm({
                             title: `「${card.title}」を削除しますか？`,
-                            confirmLabel: '削除する',
+                            confirmLabel: '削除',
                             danger: true,
                           }))) return;
                           await deleteEventCard(card.id);
                           await reloadEventCards(selectedNewsletter.id);
                         }}
-                        className="p-1.5 text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition"
-                        title="削除"
                       >
-                        <Trash2 size={14} />
-                      </button>
+                        削除
+                      </Button>
                     </div>
                   </div>
                 );
@@ -1134,43 +1114,48 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
           )}
             </>
           )}
-        </div>
+        </section>
 
         {/* 公開版プレビュー表示中 */}
         {viewingPublished && (
-          <div className="bg-green-50 border border-green-200 rounded-lg p-3 flex items-center gap-2">
-            <Globe size={16} className="text-green-700" />
-            <span className="text-sm font-medium text-green-800">現在公開中の記事を表示しています（読み取り専用）</span>
-          </div>
+          <Notice tone="ok" className="flex items-center gap-2">
+            <Globe size={16} className="shrink-0" aria-hidden />
+            <span>現在公開中の記事を表示しています（読み取り専用）</span>
+          </Notice>
         )}
 
         {/* 記事一覧の見出し（「畳む」で一覧を隠し、下の「登録済みPDF」にすぐ行けるようにする） */}
         {(() => {
           const count = viewingPublished ? publishedArticles.length : articles.length;
-          // 「今後の予定」「登録済みPDF」と同じ白いカードに入れる（見出しだけ地の上にあると、そこだけ凹んで見えた。2026-10-27）
+          // 「今後の予定」「登録済みPDF」と同じパネルに入れる（見出しだけ地の上にあると、そこだけ凹んで見えた。2026-10-27）。
+          // 記事の一覧（ArticleList）は自前の枠を持つので、枠が二重にならないようパネルの外に置く。空・読み込み中・失敗の表示はパネルの中
+          const showList = !(collapsed.articles && count > 0);
           return (
-            <div className="bg-white p-6 rounded-xl shadow border border-slate-200 flex items-center justify-between gap-2">
-              {collapsibleHeading('articles', count > 0, '記事一覧', <><FileText size={20} />記事一覧（{count}件）</>)}
-            </div>
+            <section className={panelClass}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {collapsibleHeading('articles', count > 0, '記事一覧', <><FileText size={20} aria-hidden />記事一覧（{count}件）</>)}
+                <Said text={saidOf('articles')} />
+              </div>
+              {showList && isLoadingArticles && (
+                <div className="mt-4"><DelayedSpinner label="記事を読み込み中…" /></div>
+              )}
+              {showList && !isLoadingArticles && viewingPublished && publishedArticles.length === 0 && (
+                <p className="mt-4 text-base text-slate-600">公開版の記事を読み込めませんでした。少し待ってから「現在の公開版」をもう一度押してください。</p>
+              )}
+              {showList && !isLoadingArticles && !viewingPublished && articles.length === 0 && !selectedNewsletter.source_pdf_urls?.length && !selectedNewsletter.source_pdf_url && (
+                <p className="mt-4 text-base text-slate-600">記事はありません。</p>
+              )}
+            </section>
           );
         })()}
         {/* 記事一覧 */}
-        {collapsed.articles && (viewingPublished ? publishedArticles.length : articles.length) > 0 ? null : isLoadingArticles ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 size={32} className="animate-spin text-primary-600" />
-            <span className="ml-3 text-slate-600">記事を読み込み中…</span>
-          </div>
-        ) : viewingPublished ? (
+        {collapsed.articles && (viewingPublished ? publishedArticles.length : articles.length) > 0 ? null : isLoadingArticles ? null : viewingPublished ? (
           publishedArticles.length > 0 ? (
             <ArticleList
               articles={publishedArticles}
               categories={MOCK_CATEGORIES}
             />
-          ) : (
-            <div className="bg-slate-50 rounded-lg p-8 text-center">
-              <p className="text-slate-600">公開版の記事を読み込めませんでした</p>
-            </div>
-          )
+          ) : null
         ) : articles.length > 0 ? (
           <ArticleList
             articles={articles}
@@ -1181,11 +1166,6 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
             onArticlesReorder={canEdit ? (reordered) => setArticles(reordered) : undefined}
             availablePdfs={selectedNewsletter.source_pdf_urls?.map((p: any) => ({ url: p.url, label: p.label || 'PDF' }))}
           />
-        ) : !selectedNewsletter.source_pdf_urls?.length && !selectedNewsletter.source_pdf_url ? (
-          <div className="bg-slate-50 rounded-lg p-8 text-center">
-            <FileText size={48} className="mx-auto text-slate-300 mb-3" />
-            <p className="text-slate-600">記事が見つかりませんでした</p>
-          </div>
         ) : null}
 
         {/* 登録済みPDF一覧（画面の順は toPdfEntries。並べ替え・タグもこの順の番号で扱う） */}
@@ -1196,10 +1176,11 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
           if (pdfEntries.length === 0) return null;
 
           return (
-            <div className="bg-white p-6 rounded-xl shadow border border-slate-200">
-              <div className="flex items-center justify-between mb-3">
-                {collapsibleHeading('pdfs', true, 'PDF一覧', <><FileText size={20} />登録済みPDF ({pdfEntries.length}件)</>)}
-                <div className="flex items-center gap-2 flex-wrap justify-end">
+            <section className={panelClass}>
+              <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                {collapsibleHeading('pdfs', true, 'PDF一覧', <><FileText size={20} aria-hidden />登録済みPDF（{pdfEntries.length}件）</>)}
+                <div className="flex items-center gap-2 flex-wrap">
+                <Said text={saidOf('pdfs')} />
                 {showPdfCheck && (
                   <PdfCheckDialog
                     newsletterId={selectedNewsletter.id}
@@ -1208,16 +1189,14 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                     onClose={() => setShowPdfCheck(false)}
                   />
                 )}
-                <button
-                  onClick={() => setShowPdfCheck(true)}
-                  className="flex items-center gap-1 text-xs px-2.5 py-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-slate-700"
-                  title="各PDFが開けるか・記事や予定で使われているかと、関ヶ谷だよりの回覧物一覧との突き合わせ（入れ忘れ）"
-                >
-                  <ClipboardCheck size={14} /> PDFの点検
-                </button>
+                <Button icon={<ClipboardCheck size={16} aria-hidden />} onClick={() => setShowPdfCheck(true)}>
+                  PDFの点検
+                </Button>
                 {pdfEntries.length > 0 && (
-                  <button
+                  <Button
+                    variant="text"
                     onClick={async () => {
+                      said('pdfs', null);
                       setPdfTaskMessage('サムネイル画像の作成準備をしています…');
                       try {
                       const pdfjsLib = await import('pdfjs-dist');
@@ -1270,23 +1249,26 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                       const updated = freshList.find(n => n.id === selectedNewsletter.id);
                       if (updated) setSelectedNewsletter(updated as any);
                       const failed = entries.filter((e: any) => e.thumbnail === 'failed').length;
-                      showToast(`${count}件のサムネイルを生成しました` + (failed > 0 ? `\n${failed}件は自動生成できませんでした。「サムネイル追加」から画像を登録してください。` : ''));
+                      said('pdfs', failed > 0
+                        ? `${count}件のサムネイルを作成しました。${failed}件は自動で作れなかったので、「サムネイルを追加」から画像を登録してください。`
+                        : `✓ ${count}件のサムネイルを作成しました`);
                       } finally {
                         setPdfTaskMessage(null);
                       }
                     }}
                     disabled={pdfTaskMessage !== null}
-                    className="text-xs text-blue-500 hover:text-blue-700 hover:bg-blue-50 px-2 py-1 rounded transition disabled:opacity-40"
                   >
-                    サムネイル生成
-                  </button>
+                    サムネイルを作成
+                  </Button>
                 )}
                 {canEdit && pdfEntries.length > 1 && (
-                  <button
+                  <Button
+                    variant="text"
+                    className="text-slate-700"
                     onClick={async () => {
                       if (!(await appConfirm({
-                        title: `${pdfEntries.length}件のPDFを全て削除しますか？`,
-                        confirmLabel: '削除する',
+                        title: `${pdfEntries.length}件のPDFをすべて削除しますか？`,
+                        confirmLabel: '削除',
                         danger: true,
                       }))) return;
                       setPdfTaskMessage(`${pdfEntries.length}件のPDFを削除しています…`);
@@ -1302,10 +1284,9 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                       finally { setPdfTaskMessage(null); }
                     }}
                     disabled={pdfTaskMessage !== null}
-                    className="text-xs text-red-500 hover:text-red-700 hover:bg-red-50 px-2 py-1 rounded transition disabled:opacity-40"
                   >
-                    全て削除
-                  </button>
+                    すべて削除
+                  </Button>
                 )}
                 </div>
               </div>
@@ -1313,20 +1294,20 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                 <>
               {/* サムネイル生成・削除など時間のかかる作業の進行表示 */}
               {pdfTaskMessage && (
-                <div className="mb-3">
+                <div className="mb-4">
                   <ProcessingIndicator
                     label={pdfTaskMessage}
                     sublabel="このままお待ちください。画面を閉じたり移動したりしないでください。"
                   />
                 </div>
               )}
-              {sourcePdfs.length > 0 && <p className="text-xs font-medium text-blue-600 mb-2">📄 記事をPDF版で読む ({sourcePdfs.length}件)</p>}
-              <div className="space-y-2">
+              {sourcePdfs.length > 0 && <h3 className="text-base font-bold text-slate-800 mb-2">記事をPDF版で読む（{sourcePdfs.length}件）</h3>}
+              <div>
                 {pdfEntries.map((pdf, i) => (
                   <React.Fragment key={`pdf-${i}`}>
                   {/* 回覧板PDFセクションヘッダー */}
                   {pdf.type !== 'source' && (i === 0 || pdfEntries[i - 1]?.type === 'source') && (
-                    <p className="text-xs font-medium text-green-600 pt-3 mt-2 border-t border-slate-100">📋 回覧板PDF ({attachPdfs.length}件)</p>
+                    <h3 className={`text-base font-bold text-slate-800 mb-2 ${i === 0 ? '' : 'mt-6'}`}>回覧板PDF（{attachPdfs.length}件）</h3>
                   )}
                   <div
                     draggable={canEdit}
@@ -1337,36 +1318,39 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                       setDragPdfIndex(null);
                     }}
                     onDragEnd={() => setDragPdfIndex(null)}
-                    className={`flex items-center justify-between p-3 bg-slate-50 rounded-lg group transition ${
+                    className={`flex flex-col gap-2 border-t border-slate-200 py-2 md:flex-row md:items-start md:justify-between transition ${
                       dragPdfIndex === i ? 'opacity-50 ring-2 ring-primary-300' : ''
                     }`}
                   >
-                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <div className="flex items-start gap-2 flex-1 min-w-0">
                       {canEdit && (
                         <GripVertical
                           size={16}
-                          className="text-slate-300 cursor-grab shrink-0"
+                          className="text-slate-400 cursor-grab shrink-0 mt-1"
                           aria-label="ドラッグで並べ替え"
                         />
                       )}
                       <a href={pdf.url} target="_blank" rel="noopener noreferrer" className="shrink-0">
                         {pdf.thumbnail && pdf.thumbnail !== 'failed' ? (
-                          <img src={pdf.thumbnail} alt="" className="w-10 h-14 object-cover rounded border border-slate-200" />
+                          <img src={pdf.thumbnail} alt="" className="w-10 h-14 object-cover rounded-md border border-slate-200" />
                         ) : (
-                          <FileText size={18} className="text-blue-600" />
+                          <FileText size={20} className="text-primary-600 mt-1" aria-hidden />
                         )}
                       </a>
                       <div className="min-w-0 flex-1">
-                        <p
-                          className={`text-sm font-medium truncate ${
-                            canEdit ? 'text-slate-700 cursor-pointer hover:text-blue-600' : 'text-slate-700'
+                        {/* 表示名（編集できるときは押すと名前を編集。「クリックして編集」の吹き出しの代わりに鉛筆の印を見せる。ルール 7-6） */}
+                        <button
+                          type="button"
+                          disabled={!canEdit}
+                          className={`flex min-h-11 max-w-full items-center gap-2 text-left text-base font-bold text-slate-800 ${
+                            canEdit ? 'hover:text-primary-700' : 'cursor-default'
                           }`}
                           onClick={async () => {
                             if (!canEdit) return;
                             const newLabel = await appPrompt({
                               title: 'PDFの表示名を編集',
                               defaultValue: pdf.label || pdf.filename,
-                              confirmLabel: '保存する',
+                              confirmLabel: '保存',
                             });
                             if (newLabel === null || newLabel === pdf.label) return;
                             updatePdfLabel(selectedNewsletter.id, pdf.url, newLabel).then((updated) => {
@@ -1374,13 +1358,16 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                               setNewsletters((prev) => prev.map((n) => n.id === updated.id ? { ...n, ...updated } : n));
                             }).catch((error) => { console.error('ラベル更新エラー:', error); showError('ラベルを更新できませんでした。時間をおいてもう一度お試しください。'); });
                           }}
-                          title={canEdit ? 'クリックして編集' : ''}
                         >
-                          {pdf.label || pdf.filename}
-                        </p>
-                        <p
-                          className={`text-xs truncate ${
-                            canEditPdfMeta ? 'text-slate-400 cursor-pointer hover:text-blue-500' : 'text-slate-400'
+                          <span className="min-w-0 truncate">{pdf.label || pdf.filename}</span>
+                          {canEdit && <Pencil size={16} className="shrink-0 text-slate-500" aria-label="名前を編集" />}
+                        </button>
+                        {/* 発行元（PDFの付帯情報なので公開中でも編集できる） */}
+                        <button
+                          type="button"
+                          disabled={!canEditPdfMeta}
+                          className={`flex max-w-full items-center gap-1 text-left text-sm ${
+                            canEditPdfMeta ? (pdf.publisher ? 'text-slate-600 hover:text-primary-700' : 'text-primary-700 hover:underline') : 'text-slate-600 cursor-default'
                           }`}
                           onClick={async () => {
                             if (!canEditPdfMeta) return;
@@ -1389,7 +1376,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                               message: 'タップして選ぶか、下の欄に入力してください',
                               choices: publisherPresets,
                               defaultValue: pdf.publisher,
-                              confirmLabel: '保存する',
+                              confirmLabel: '保存',
                               // 選択肢に無い名前を入れたときだけ出す。チェックすると団体マスタに「発行元として使う」で登録され、次から選択肢とAIの候補に出る
                               checkbox: { label: 'マスタにも追加（次から選択肢に出ます）', onlyForNewValue: true },
                             });
@@ -1399,7 +1386,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                               try {
                                 await addPublisher(newPublisher);
                                 setPublisherPresets(await getPublisherNames());
-                                showToast(`「${newPublisher}」をマスタに登録しました`);
+                                said('pdfs', `✓ 「${newPublisher}」をマスタに登録しました`);
                               } catch (error) {
                                 console.error('発行元マスタ登録エラー:', error);
                                 showError('マスタに登録できませんでした（発行元の設定は続けます）。マスタタブから登録してください。');
@@ -1410,12 +1397,13 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                               setNewsletters((prev) => prev.map((n) => n.id === updated.id ? { ...n, ...updated } : n));
                             }).catch((error) => { console.error('発行元更新エラー:', error); showError('発行元を更新できませんでした。時間をおいてもう一度お試しください。'); });
                           }}
-                          title={canEditPdfMeta ? 'クリックして発行元を編集' : ''}
                         >
-                          {pdf.publisher ? `📍 ${pdf.publisher}` : (canEditPdfMeta ? '＋ 発行元を設定' : '')}
-                        </p>
+                          <span className="min-w-0 truncate">{pdf.publisher ? `📍 ${pdf.publisher}` : (canEditPdfMeta ? '発行元を設定' : '')}</span>
+                          {canEditPdfMeta && pdf.publisher && <Pencil size={16} className="shrink-0" aria-label="発行元を編集" />}
+                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
                         {(
-                          <label className="inline-flex items-center gap-1 mt-1 text-xs text-amber-600 cursor-pointer hover:text-amber-800">
+                          <label className={btnClass('text', 'cursor-pointer -ml-2')}>
                             <input
                               type="file"
                               accept="image/*"
@@ -1442,11 +1430,13 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                                 e.target.value = '';
                               }}
                             />
-                            {pdf.thumbnail === 'pending' ? '⚠️ サムネイル未作成' : pdf.thumbnail && pdf.thumbnail !== 'failed' ? '📷 サムネイル差替え' : '📷 サムネイル追加'}
+                            {pdf.thumbnail && pdf.thumbnail !== 'failed' && pdf.thumbnail !== 'pending' ? 'サムネイルを差し替え' : 'サムネイルを追加'}
+                            {pdf.thumbnail === 'pending' && <Badge tone="yellow">未作成</Badge>}
                           </label>
                         )}
                         {canEdit && (
-                          <button
+                          <Button
+                            variant="text"
                             onClick={async () => {
                               try {
                                 const { getSupabaseClient } = await import('@cc-saas/shared/services/supabaseClient');
@@ -1465,45 +1455,36 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                                 }
                               } catch (error) { console.error('PDF種別変更エラー:', error); showError('変更できませんでした。時間をおいてもう一度お試しください。'); }
                             }}
-                            className={`text-xs px-1.5 py-0.5 rounded transition ${
-                              pdf.type === 'source' ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'
-                            }`}
-                            title={pdf.type === 'source' ? '押すと「回覧板PDF」（PDFのまま載せる）に変えます' : '押すと「PDF版で読む」（記事のPDF版）に変えます'}
                           >
-                            {pdf.type === 'source' ? 'PDF版で読む' : '回覧板PDF'}
-                          </button>
+                            {/* 種類の札のように見えていた切り替えを、押すと何が起きるかの言葉にした（ルール 4-5・7-6） */}
+                            {pdf.type === 'source' ? '回覧板PDFに移す' : '「PDF版で読む」に移す'}
+                          </Button>
                         )}
+                        </div>
                       </div>
                     </div>
                     {canEdit && (
-                      <div className="flex items-center gap-1 ml-2 shrink-0">
-                        {/* 上下入替（ドラッグでも移動可能） */}
-                        <div className="flex flex-col gap-1">
-                          <button
-                            onClick={() => movePdfEntry(i, i - 1)}
-                            disabled={i === 0 || pdfEntries[i - 1].type !== pdf.type}
-                            className="flex items-center gap-0.5 px-2 py-1 text-xs border border-slate-300 bg-white rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-30 transition"
-                            title="1つ上へ移動"
-                          >
-                            <ChevronUp size={14} />
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {/* 上下入替（ドラッグでも移動可能）。動かせないときはボタンを出さない（ルール 4-4・6-4） */}
+                        {!(i === 0 || pdfEntries[i - 1].type !== pdf.type) && (
+                          <Button variant="text" icon={<ChevronUp size={16} aria-hidden />} onClick={() => movePdfEntry(i, i - 1)}>
                             上へ
-                          </button>
-                          <button
-                            onClick={() => movePdfEntry(i, i + 1)}
-                            disabled={i >= pdfEntries.length - 1 || pdfEntries[i + 1].type !== pdf.type}
-                            className="flex items-center gap-0.5 px-2 py-1 text-xs border border-slate-300 bg-white rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-30 transition"
-                            title="1つ下へ移動"
-                          >
-                            <ChevronDown size={14} />
+                          </Button>
+                        )}
+                        {!(i >= pdfEntries.length - 1 || pdfEntries[i + 1].type !== pdf.type) && (
+                          <Button variant="text" icon={<ChevronDown size={16} aria-hidden />} onClick={() => movePdfEntry(i, i + 1)}>
                             下へ
-                          </button>
-                        </div>
+                          </Button>
+                        )}
                         {/* 削除 */}
-                        <button
+                        <Button
+                          variant="text"
+                          className="text-slate-700"
+                          icon={<Trash2 size={16} aria-hidden />}
                           onClick={async () => {
                             if (!(await appConfirm({
                               title: `「${pdf.label || pdf.filename}」を削除しますか？`,
-                              confirmLabel: '削除する',
+                              confirmLabel: '削除',
                               danger: true,
                             }))) return;
                             try {
@@ -1515,11 +1496,9 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
                               showError('削除できませんでした。時間をおいてもう一度お試しください。');
                             }
                           }}
-                          className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded transition"
-                          title="削除"
                         >
-                          <Trash2 size={16} />
-                        </button>
+                          削除
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -1528,7 +1507,7 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
               </div>
                 </>
               )}
-            </div>
+            </section>
           );
         })()}
 
@@ -1596,61 +1575,58 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
         {/* 確認リンクダイアログ */}
         {reviewLinkUrl && (
           <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-xl max-w-lg w-full p-6 space-y-4">
-              <div className="flex items-center gap-2">
-                <ClipboardCheck size={22} className="text-amber-600" />
-                <h3 className="text-lg font-bold text-slate-800">確認リンクを担当者に送ってください</h3>
+            <div role="dialog" aria-modal="true" aria-labelledby="review-link-title" className="bg-white rounded-lg max-w-lg w-full max-h-full overflow-y-auto p-4 md:p-6 space-y-4">
+              <div>
+                <h2 id="review-link-title" className="text-xl font-bold leading-snug text-slate-800">確認リンク</h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  担当者に送ると、ログインなしでプレビューを見て「承認」か「修正依頼」を回答できます。
+                </p>
               </div>
-              <p className="text-sm text-slate-600">
-                このリンクを開くと、ログインなしで回覧板のプレビューを確認して「承認」「修正依頼」を回答できます。
-              </p>
               <input
                 type="text"
                 readOnly
+                aria-label="確認リンク"
                 value={reviewLinkUrl}
                 onFocus={(e) => e.currentTarget.select()}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-700"
+                className={`${inputClass} bg-slate-50`}
               />
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm text-slate-600 space-y-1">
-                <p className="font-bold text-slate-700">このあとの流れ</p>
+              <div className={`${areaClass} text-sm text-slate-700 space-y-1`}>
+                <h3 className="text-base font-bold text-slate-800">このあとの流れ</h3>
                 <p>1. 「LINEで送る」を押して、担当の方のトークを選びます（LINE が使えないときは「リンクをコピー」してメールなどで送ります）。</p>
                 <p>2. 担当の方が回答すると、この回覧板に「承認済み」または「修正依頼」が付きます。</p>
-                <p className="text-slate-500">
-                  回答があってもお知らせは届きません。しばらくしてから、この画面を開いて確かめてください（回覧板タブに「承認済み」の印が付きます）。
+                <p className="text-slate-600">
+                  回答があってもお知らせは届きません。しばらくしてから、この画面を開いて確かめてください。
                 </p>
               </div>
-              <div className="flex gap-2 justify-end flex-wrap">
-                <button
-                  onClick={() => setReviewLinkUrl(null)}
-                  className="px-4 py-2 bg-slate-100 text-slate-600 rounded-lg font-medium hover:bg-slate-200 transition whitespace-nowrap"
-                >
+              <div className="flex flex-col-reverse gap-2 md:flex-row md:items-center md:justify-end">
+                <Said text={saidOf('copy')} />
+                <Button variant="text" onClick={() => { said('copy', null); setReviewLinkUrl(null); }}>
                   閉じる
-                </button>
-                <a
-                  href={`https://line.me/R/share?text=${encodeURIComponent(`「${selectedNewsletter.title}」の公開前の確認をお願いします。下のリンクを開いて「承認」か「修正依頼」を押してください。\n${reviewLinkUrl}`)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 px-4 py-2 bg-[#06C755] text-white rounded-lg font-medium hover:brightness-95 transition whitespace-nowrap"
-                  title="LINE を開いて、送る相手を選びます"
-                >
-                  <Send size={16} />
-                  LINEで送る
-                </a>
-                <button
+                </Button>
+                <Button
+                  icon={<Copy size={16} aria-hidden />}
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(reviewLinkUrl);
-                      showToast('リンクをコピーしました');
+                      said('copy', '✓ コピーしました');
                     } catch (error) {
                       console.error('リンクコピーエラー:', error);
                       showError('コピーできませんでした。リンクを長押し（または選択）してコピーしてください。');
                     }
                   }}
-                  className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg font-medium hover:bg-slate-50 transition whitespace-nowrap"
                 >
-                  <Copy size={16} />
                   リンクをコピー
-                </button>
+                </Button>
+                {/* サービスの色（LINE の緑）はボタンに使わない。名前は文字で書く（ルール 4-1） */}
+                <a
+                  href={`https://line.me/R/share?text=${encodeURIComponent(`「${selectedNewsletter.title}」の公開前の確認をお願いします。下のリンクを開いて「承認」か「修正依頼」を押してください。\n${reviewLinkUrl}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={btnClass('primary', 'whitespace-nowrap')}
+                >
+                  <Send size={16} aria-hidden />
+                  LINEで送る
+                </a>
               </div>
             </div>
           </div>
@@ -1658,33 +1634,35 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
 
         {/* スマホプレビュー */}
         {showPreview && (
-          <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/60 z-50 flex flex-col items-center justify-center gap-4 p-4">
             {/* 閉じるボタン */}
             <button
+              type="button"
+              aria-label="閉じる"
               onClick={() => setShowPreview(false)}
-              className="absolute top-4 right-4 p-2 bg-white rounded-full shadow-lg hover:bg-slate-100 transition z-10"
+              className="absolute top-4 right-4 inline-flex h-11 w-11 items-center justify-center bg-white rounded-full hover:bg-slate-100 transition z-10"
             >
-              <X size={24} className="text-slate-700" />
+              <X size={24} className="text-slate-700" aria-hidden />
             </button>
 
             {/* ラベルと、住民ページ全体を見る導線（以前は「公開プレビュー」という別ボタンだった） */}
-            <div className="absolute top-6 left-1/2 -translate-x-1/2 flex items-center gap-2">
-              <div className="bg-white/90 backdrop-blur px-4 py-2 rounded-full shadow text-sm font-medium text-slate-700 flex items-center gap-2">
-                <Smartphone size={16} />
+            <div className="flex max-w-full flex-wrap items-center justify-center gap-2 pr-12 md:pr-0">
+              <div className="bg-white px-4 py-2 rounded-full text-sm text-slate-800 flex items-center gap-2">
+                <Smartphone size={16} aria-hidden />
                 {selectedNewsletter.status === 'draft' ? 'この下書きを住民の画面で見ています' : '公開中のものを住民の画面で見ています'}
               </div>
-              <button
+              <Button
                 onClick={() => window.open(`/?preview=${selectedNewsletter.id}`, '_blank', 'noopener')}
-                className="bg-white/90 backdrop-blur px-4 py-2 rounded-full shadow text-sm font-medium text-slate-700 flex items-center gap-2 hover:bg-white transition"
-                title="レポートやカレンダーも含めた住民ページ全体を、別のタブで開きます（公開はされません）"
+                icon={<Eye size={16} aria-hidden />}
               >
-                <Eye size={16} />
                 ページ全体を別タブで見る
-              </button>
+              </Button>
             </div>
+            <p className="text-sm text-white">レポートやカレンダーも含めた住民ページ全体を別のタブで開きます（公開はされません）。</p>
 
             {/* スマホフレーム */}
-            <div className="bg-slate-900 rounded-[3rem] p-3 shadow-2xl" style={{ width: 390, height: 750 }}>
+            {/* 端末の絵なので、角の丸みは実物に合わせる（UI の部品ではない） */}
+            <div className="bg-slate-900 rounded-[3rem] p-2 min-h-0" style={{ width: 390, maxWidth: '100%', height: 750, maxHeight: '100%' }}>
               {/* ノッチ */}
               <div className="bg-slate-900 h-7 rounded-t-[2.5rem] flex items-center justify-center">
                 <div className="w-24 h-5 bg-black rounded-full" />
@@ -1706,144 +1684,125 @@ export const NewsletterList: React.FC<NewsletterListProps> = ({ onEditNewsletter
   }
 
   // Newsletter一覧モード
-  return (
-    <div className="space-y-4">
-      <h2 className="text-2xl font-bold text-slate-800">保存済みの回覧板</h2>
+  /** 号の状態の札。1 つの号に札は 1 枚（ルール 4-5）。確認の状態は下書きのときだけあるので、あれば下書きの代わりに出す */
+  const listStatusBadge = (n: Newsletter) =>
+    n.status === 'published' ? <Badge tone="green">公開中</Badge>
+      : n.status === 'draft' && n.review_status === 'approved' ? <Badge tone="green">承認済み</Badge>
+      : n.status === 'draft' && n.review_status === 'pending' ? <Badge tone="blue">確認待ち</Badge>
+      : n.status === 'draft' && n.review_status ? <Badge tone="yellow">修正依頼</Badge>
+      : n.status === 'draft' ? <Badge tone="grey">下書き</Badge>
+      : <Badge tone="grey">アーカイブ</Badge>;
 
-      {/* エラー表示 */}
+  return (
+    <Panel title="保存済みの回覧板" actions={<Said text={saidOf('list')} />}>
+      <div className="space-y-6">
+      {/* エラー表示（何が起きたか・どうすればよいか・再読み込み。ルール 6-6） */}
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
-          <AlertCircle size={20} className="text-red-600 flex-shrink-0 mt-0.5" />
+        <Notice tone="error" className="flex items-start gap-2">
+          <AlertCircle size={16} className="mt-1 shrink-0" aria-hidden />
           <div>
-            <p className="font-medium text-red-800">エラー</p>
-            <p className="text-sm text-red-600 mt-1">{error}</p>
-            <button
-              onClick={loadNewsletters}
-              className="mt-2 text-sm text-red-700 underline hover:text-red-900"
-            >
-              再試行
-            </button>
+            <p>{error}</p>
+            <Button variant="text" className="-ml-2 mt-1" onClick={loadNewsletters}>
+              再読み込み
+            </Button>
           </div>
-        </div>
+        </Notice>
       )}
 
-      {/* ローディング */}
+      {/* ローディング（1 秒たっても終わらないときだけ印を出す。ルール 6-5） */}
       {isLoading ? (
-        <div className="flex items-center justify-center py-12">
-          <Loader2 size={32} className="animate-spin text-primary-600" />
-          <span className="ml-3 text-slate-600">読み込み中…</span>
-        </div>
+        <DelayedSpinner />
       ) : newsletters.length === 0 ? (
-        /* 空状態 */
-        <div className="bg-slate-50 rounded-lg p-12 text-center">
-          <FileText size={64} className="mx-auto text-slate-300 mb-4" />
-          <p className="text-lg font-medium text-slate-700 mb-2">
-            保存された回覧板はありません
+        /* 空状態（ルール 6-4） */
+        <div className="space-y-2">
+          <p className="text-base text-slate-800">回覧板はありません。</p>
+          <p className="text-sm text-slate-600">
+            今月の回覧板を追加し、「PDFを追加」からPDFを入れると、ここに並びます。
           </p>
-          <p className="text-sm text-slate-500">
-            上の「新規作成」で今月の回覧板を作り、「PDFを追加」からPDFを入れると、ここに並びます
-          </p>
+          {onCreateNew && (
+            <Button icon={<Plus size={16} aria-hidden />} onClick={onCreateNew}>
+              追加
+            </Button>
+          )}
         </div>
       ) : (
-        /* Newsletter一覧 */
-        <div className="space-y-3">
+        /* Newsletter一覧（縦に並ぶ一覧はカードにせず区切り線で並べる。ルール 3-4） */
+        <ul className="divide-y divide-slate-200 border-y border-slate-200">
           {newsletters.filter((n) => n.status !== 'archived').map((newsletter) => (
-            <div
+            <li
               key={newsletter.id}
               onClick={() => handleSelectNewsletter(newsletter)}
-              className="p-5 bg-white rounded-lg border border-slate-200 hover:border-primary-400 hover:shadow-md cursor-pointer transition-all duration-200"
+              className="flex items-center justify-between gap-2 py-2 cursor-pointer hover:bg-slate-50"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
-                    <h3 className="font-bold text-slate-800 text-lg">{newsletter.title}</h3>
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                      newsletter.status === 'published'
-                        ? 'bg-green-100 text-green-700'
-                        : newsletter.status === 'draft'
-                        ? 'bg-yellow-100 text-yellow-700'
-                        : 'bg-gray-100 text-gray-700'
-                    }`}>
-                      {newsletter.status === 'published' ? '公開中' :
-                       newsletter.status === 'draft' ? '下書き' : 'アーカイブ'}
-                    </span>
-                    {newsletter.parent_id && newsletter.status === 'draft' && (
-                      <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700">
-                        編集版
-                      </span>
-                    )}
-                    {newsletter.status === 'draft' && newsletter.review_status && (
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                        newsletter.review_status === 'approved'
-                          ? 'bg-green-100 text-green-700'
-                          : newsletter.review_status === 'pending'
-                          ? 'bg-amber-100 text-amber-700'
-                          : 'bg-orange-100 text-orange-700'
-                      }`}>
-                        {newsletter.review_status === 'approved' ? '承認済み' :
-                         newsletter.review_status === 'pending' ? '確認待ち' : '修正依頼あり'}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-4 text-sm text-slate-500">
-                    <span className="flex items-center gap-1">
-                      <Calendar size={14} />
-                      {new Date(newsletter.created_at).toLocaleDateString('ja-JP')}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <FileText size={14} />
-                      {newsletter.article_count}件の記事
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <FileText size={14} />
-                      {newsletter.source_pdf_urls?.length || 0}件のPDF
-                    </span>
-                  </div>
+              <div className="min-w-0 flex-1 px-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-base font-bold text-slate-800">{newsletter.title}</h3>
+                  {listStatusBadge(newsletter)}
+                  {newsletter.parent_id && newsletter.status === 'draft' && (
+                    <span className="text-sm text-slate-600">編集版</span>
+                  )}
                 </div>
-                <div className="flex items-center gap-3 flex-shrink-0">
-                  {/* 削除ボタン */}
-                  <button
-                    onClick={(e) => handleDeleteNewsletter(newsletter, e)}
-                    className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                    title="削除"
-                  >
-                    <Trash2 size={18} />
-                  </button>
-                  <ChevronRight className="text-slate-400" size={20} />
+                <div className="mt-1 flex items-center gap-4 flex-wrap text-sm text-slate-600">
+                  <span className="flex items-center gap-1">
+                    <Calendar size={16} aria-hidden />
+                    {new Date(newsletter.created_at).toLocaleDateString('ja-JP')}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <FileText size={16} aria-hidden />
+                    {newsletter.article_count}件の記事
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <FileText size={16} aria-hidden />
+                    {newsletter.source_pdf_urls?.length || 0}件のPDF
+                  </span>
                 </div>
               </div>
-            </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {/* 削除ボタン（行の決まった操作なのでアイコンだけ。名前は aria-label。ルール 4-6） */}
+                <Button
+                  variant="text"
+                  className="w-11 px-0 text-slate-600"
+                  aria-label={`「${newsletter.title}」を削除`}
+                  onClick={(e) => handleDeleteNewsletter(newsletter, e)}
+                >
+                  <Trash2 size={16} aria-hidden />
+                </Button>
+                <ChevronRight className="text-slate-500" size={20} aria-hidden />
+              </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
       {/* アーカイブ一覧 */}
       {newsletters.filter((n) => n.status === 'archived').length > 0 && (
-        <div className="mt-8">
-          <h3 className="text-sm font-medium text-slate-500 mb-2">アーカイブ（旧版）</h3>
-          <div className="space-y-2">
+        <div>
+          <h3 className="text-base font-bold text-slate-800 mb-2">アーカイブ（旧版）</h3>
+          <ul className="divide-y divide-slate-200 border-y border-slate-200">
             {newsletters.filter((n) => n.status === 'archived').map((newsletter) => (
-              <div
+              <li
                 key={newsletter.id}
-                className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between"
+                className="flex items-center justify-between gap-2 py-2"
               >
-                <div className="flex items-center gap-3 text-sm text-slate-500">
-                  <FileText size={16} />
-                  <span>{newsletter.title}</span>
-                  <span className="text-xs">({newsletter.article_count}件)</span>
+                <div className="flex min-w-0 items-center gap-2 px-2 text-base text-slate-700">
+                  <FileText size={16} className="shrink-0" aria-hidden />
+                  <span className="min-w-0 break-words">{newsletter.title}</span>
+                  <span className="shrink-0 text-sm text-slate-600">（{newsletter.article_count}件）</span>
                 </div>
-                <button
+                <Button
+                  variant="text"
+                  className="w-11 px-0 shrink-0 text-slate-600"
+                  aria-label={`「${newsletter.title}」を削除`}
                   onClick={(e) => { e.stopPropagation(); handleDeleteNewsletter(newsletter, e); }}
-                  className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded transition"
-                  title="削除"
                 >
-                  <Trash2 size={16} />
-                </button>
-              </div>
+                  <Trash2 size={16} aria-hidden />
+                </Button>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
-    </div>
+      </div>
+    </Panel>
   );
 };

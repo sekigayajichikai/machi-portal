@@ -13,6 +13,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ReactCrop, { type Crop, type PercentCrop } from 'react-image-crop';
+import { btnClass } from '@/components/ui/kit';
 import 'react-image-crop/dist/ReactCrop.css';
 import {
   type HeroCrop,
@@ -154,15 +155,15 @@ export const CropEditor: React.FC<CropEditorProps> = ({ source, value, onChange,
   const freeMin = Math.ceil(Math.min(FREE_VIEW_WIDTH, freeViewHeight) / MAX_SCALE_FREE);
 
   const aspectButtons = (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap gap-2">
       {/* 決まった形は縦長 A4 だけ。以前の形（正方形など）は、この予定に保存されているときだけ出す（押すとその形のまま） */}
       {ASPECTS.filter((a) => ASPECT_CHOICES.includes(a) || (!freeMode && crop.aspect === a.key)).map((a) => (
         <button
           key={a.key}
           type="button"
           onClick={() => choosePreset(a.key)}
-          className={`px-2 py-0.5 rounded border ${!freeMode && crop.aspect === a.key ? 'bg-slate-700 text-white border-slate-700' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'}`}
-          title={`カードの画像枠を${a.label}にする`}
+          aria-pressed={!freeMode && crop.aspect === a.key}
+          className={btnClass('secondary', !freeMode && crop.aspect === a.key ? '!bg-primary-50 !border-primary-600 !text-primary-800' : '')}
         >
           {a.label}
         </button>
@@ -170,8 +171,8 @@ export const CropEditor: React.FC<CropEditorProps> = ({ source, value, onChange,
       <button
         type="button"
         onClick={chooseFree}
-        className={`px-2 py-0.5 rounded border font-bold ${freeMode ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-amber-800 border-amber-400 hover:bg-amber-50'}`}
-        title="紙面全体を出して、その上で枠を好きな大きさ・形になぞる。カードの画像もその形になる"
+        aria-pressed={freeMode}
+        className={btnClass('secondary', freeMode ? '!bg-primary-50 !border-primary-600 !text-primary-800' : '')}
       >
         自由
       </button>
@@ -181,9 +182,10 @@ export const CropEditor: React.FC<CropEditorProps> = ({ source, value, onChange,
 
   if (freeMode) {
     return (
-      <div className="flex flex-wrap gap-3 items-start">
+      <div className="flex flex-wrap gap-4 items-start">
         {/* 紙面全体。この上で枠をなぞる（角や辺をつまんで大きさ、中をつまんで位置） */}
-        <div className="shrink-0 rounded border border-slate-300 bg-slate-100 overflow-hidden" style={{ width: FREE_VIEW_WIDTH }}>
+        {/* 携帯の狭い幅でははみ出さないよう、幅の上限を 100% にする（枠は % で持つので縮んでも同じ切り抜き） */}
+        <div className="rounded-md border border-slate-300 bg-slate-100 overflow-hidden" style={{ width: FREE_VIEW_WIDTH, maxWidth: '100%' }}>
           <ReactCrop
             crop={redraw ? (redraw.draft ?? undefined) : percentCrop}
             onChange={onFreeChange}
@@ -193,50 +195,48 @@ export const CropEditor: React.FC<CropEditorProps> = ({ source, value, onChange,
             keepSelection={!redraw}
             ruleOfThirds={false}
           >
-            <img src={pageDataUrl} alt="紙面" style={{ width: FREE_VIEW_WIDTH, height: 'auto', display: 'block' }} draggable={false} />
+            <img src={pageDataUrl} alt="紙面" style={{ width: '100%', height: 'auto', display: 'block' }} draggable={false} />
           </ReactCrop>
         </div>
-        <div className="flex-1 min-w-[140px] text-xs space-y-1.5">
+        <div className="flex-1 basis-40 min-w-0 text-sm space-y-2">
           {aspectButtons}
-          <p className="text-slate-700 font-bold">
+          <p className="text-slate-700">
             {redraw ? '紙面の上で、載せたい所をなぞってください。' : '枠の角をつまむと大きさ、中をつまむと位置が変わります。'}
           </p>
           <button
             type="button"
             onClick={() => setRedraw({ draft: null })}
             disabled={!!redraw}
-            className="px-2 py-0.5 rounded border border-amber-400 bg-white text-amber-800 font-bold hover:bg-amber-50 disabled:opacity-50"
-            title="今の枠を消して、なぞった所に新しい枠を作る"
+            className={btnClass('text', 'disabled:opacity-40')}
           >
             枠を描き直す
           </button>
           <div>
-            <p className="text-slate-600 mb-0.5">カードに載る画像（{crop.aspect.replace(':', '：')}）</p>
-            <canvas ref={canvasRef} className="rounded border border-slate-300" style={{ width: pw, height: ph }} />
+            <p className="text-slate-600 mb-1">カードに載る画像（{crop.aspect.replace(':', '：')}）</p>
+            <canvas ref={canvasRef} className="rounded-md border border-slate-300" style={{ width: pw, height: ph }} />
           </div>
-          <p className="text-slate-500">細長すぎる枠（縦横 3 倍まで）と、小さすぎる枠（紙面の幅の 1/{MAX_SCALE_FREE} まで）は、そこで止まります。</p>
+          <p className="text-slate-600">細長すぎる枠（縦横 3 倍まで）と、小さすぎる枠（紙面の幅の 1/{MAX_SCALE_FREE} まで）は、そこで止まります。</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex gap-3 items-start">
+    <div className="flex flex-col gap-4 items-start md:flex-row">
       <canvas
         ref={canvasRef}
-        className="rounded border border-slate-300 shrink-0 cursor-grab active:cursor-grabbing touch-none"
+        className="rounded-md border border-slate-300 shrink-0 cursor-grab active:cursor-grabbing touch-none"
         style={{ width: pw, height: ph }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onWheel={onWheel}
-        title="ドラッグで位置、ホイールで拡大縮小"
       />
-      <div className="flex-1 min-w-0 text-xs space-y-1.5">
+      <div className="flex-1 min-w-0 text-sm space-y-2">
         {/* 枠の形（拡大スライダーと 上/中央/下/リセット は 2026-11-08 に外した。縦長A4 を押せばページ全面に戻る） */}
         {aspectButtons}
-        <p className="text-slate-400">縦長A4（チラシ1ページ全面）が既定。紙面の一部や記事の形に合わせたいときは「自由」。</p>
+        <p className="text-slate-600">ドラッグで位置、ホイールで拡大縮小。記事の形に合わせたいときは「自由」。</p>
       </div>
     </div>
   );

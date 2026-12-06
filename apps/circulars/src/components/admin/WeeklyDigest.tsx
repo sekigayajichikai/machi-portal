@@ -57,8 +57,9 @@ import {
   type WeeklyDigestSend,
   type WeeklyDigestSchedule,
 } from '@cc-saas/shared';
-import { Copy, Check, RefreshCw, Loader2, Send, MessageCircle, ShieldCheck, Users, Sparkles, Trash2, Pencil, Clock, ChevronUp, ChevronDown } from 'lucide-react';
+import { Copy, Check, RefreshCw, Loader2, Send, ShieldCheck, Users, Sparkles, Trash2, Pencil, Clock, ChevronUp, ChevronDown } from 'lucide-react';
 import { showError, showToast, appConfirm } from '@/components/ui/feedback';
+import { Button, btnClass, Badge, type BadgeTone, Panel, PageTitle, Field, Notice, Said, useSaid, DelayedSpinner, inputClass, selectClass, textareaClass, labelClass } from '@/components/ui/kit';
 
 import {
   LIMITS,
@@ -117,15 +118,17 @@ const fmtDateTime = (iso: string) => {
 };
 /** 上部の「配信予定」の表に出す週数（今週＋この数） */
 const WEEKS_AHEAD = 5;
-const SCHEDULE_STATUS_LABEL: Record<WeeklyDigestSchedule['status'], { label: string; cls: string }> = {
-  scheduled: { label: '予約中', cls: 'bg-amber-100 text-amber-800' },
-  sending: { label: '送信中', cls: 'bg-blue-100 text-blue-700' },
-  sent: { label: '送信済み', cls: 'bg-emerald-50 text-emerald-700' },
-  failed: { label: '失敗', cls: 'bg-red-100 text-red-700' },
-  canceled: { label: '取り消し済み', cls: 'bg-slate-100 text-slate-600' },
+const SCHEDULE_STATUS_LABEL: Record<WeeklyDigestSchedule['status'], { label: string; tone: BadgeTone }> = {
+  scheduled: { label: '予約中', tone: 'blue' },
+  sending: { label: '送信中', tone: 'blue' },
+  sent: { label: '送信済み', tone: 'green' },
+  failed: { label: '失敗', tone: 'red' },
+  canceled: { label: '取り消し済み', tone: 'grey' },
 };
 
 export const WeeklyDigest: React.FC = () => {
+  /** ボタンの横に出す知らせ（UI ルール 5-5。トーストの代わり） */
+  const { said, saidOf } = useSaid();
   /**
    * 配信の曜日（0=日〜6=土）。選ぶと配信日がその曜日の直近（今日を含む）になり、配信予定の表もその曜日で並ぶ。
    * ブラウザごとに覚える（localStorage。未設定なら今日の曜日のまま＝従来どおり）
@@ -211,15 +214,15 @@ export const WeeklyDigest: React.FC = () => {
         organizer: topic.organizer,
       });
       if (!box) {
-        showError('この紙面の中に、この予定の記事を見つけられませんでした。手で位置を合わせてください。');
+        said(`crop-${topic.id}`, 'この紙面の中に、この予定の記事を見つけられませんでした。手で位置を合わせてください。');
         return;
       }
       setCrops((prev) => ({ ...prev, [topic.id]: cropFromBox(flyer.width, flyer.height, box) }));
-      showToast('記事の場所に合わせました。プレビューで確かめて、必要なら直してから「切り抜きを保存」を押してください');
+      said(`crop-${topic.id}`, '✓ 記事の場所に合わせました。確かめてから保存してください。');
     } catch (e) {
       console.error('記事の場所の探索エラー:', e);
       const msg = e instanceof Error ? e.message : String(e);
-      showError(/429|RESOURCE_EXHAUSTED|quota/i.test(msg) ? 'AIの無料枠の回数制限にかかりました。1分ほど待ってからもう一度押してください。' : `探せませんでした。${msg}`);
+      said(`crop-${topic.id}`, /429|RESOURCE_EXHAUSTED|quota/i.test(msg) ? 'AIの無料枠の回数制限にかかりました。1分ほど待ってからもう一度押してください。' : `探せませんでした。${msg}`);
     } finally {
       setLocating(null);
     }
@@ -387,11 +390,11 @@ export const WeeklyDigest: React.FC = () => {
    */
   const draftStatus = (
     <>
-      {draftState === 'loading' && (<><Loader2 size={11} className="animate-spin" /> 下書きを確認中…</>)}
-      {draftState === 'saving' && (<><Loader2 size={11} className="animate-spin" /> 下書きに保存中…</>)}
-      {draftState === 'saved' && (<><Check size={11} className="text-emerald-600" /> 下書き{draftRevision ? <span className="font-bold text-slate-700"> #{draftRevision}</span> : ''} に保存済み{draftSavedAt ? `（${new Date(draftSavedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）` : ''}</>)}
-      {draftState === 'idle' && '新しい下書き。変更すると自動で保存されます'}
-      {draftState === 'error' && <span className="text-red-600">保存できませんでした（設定が足りないかもしれません。管理者に連絡してください）</span>}
+      {draftState === 'loading' && (<><Loader2 size={16} className="animate-spin" aria-hidden /> 下書きを確認中…</>)}
+      {draftState === 'saving' && (<><Loader2 size={16} className="animate-spin" aria-hidden /> 下書きを保存中…</>)}
+      {draftState === 'saved' && (<><Check size={16} className="text-green-700" aria-hidden /> 下書き{draftRevision ? ` #${draftRevision}` : ''} 保存済み{draftSavedAt ? `（${new Date(draftSavedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）` : ''}</>)}
+      {draftState === 'idle' && '下書き未作成。変更すると自動で保存します。'}
+      {draftState === 'error' && <span className="font-bold text-red-700">下書きを保存できませんでした。設定が足りないかもしれません。管理者に連絡してください。</span>}
     </>
   );
 
@@ -494,9 +497,9 @@ export const WeeklyDigest: React.FC = () => {
   /** 開いている下書きを削除して自動（既定）に戻す */
   const discardDraft = async () => {
     const ok = await appConfirm({
-      title: `${md(baseDate)} 配信の下書きを捨てますか？`,
-      message: '一押しの選択・この週だけ外した予定・リンク先・手で直した文が消え、自動で組み立てた状態に戻ります。紹介文と画像の切り抜き（予定に保存したもの）は残ります。',
-      confirmLabel: '下書きを捨てる',
+      title: `${md(baseDate)} 配信の下書きの削除`,
+      message: '一押しの選択・この週だけ外した予定・リンク先が消え、自動で組み立てた状態に戻ります。紹介文と画像の切り抜き（予定に保存したもの）は残ります。この操作は元に戻せません。',
+      confirmLabel: '削除',
     });
     if (!ok) return;
     try {
@@ -504,10 +507,10 @@ export const WeeklyDigest: React.FC = () => {
       resetToDefaults();
       setDraftState('idle');
       refreshDrafts().catch(() => {});
-      showToast('下書きを捨てました');
+      said('draft', '✓ 下書きを削除しました');
     } catch (e) {
       console.error(e);
-      showError('下書きを捨てられませんでした。');
+      said('draft', '下書きを削除できませんでした。通信を確かめて、もう一度お試しください。');
     }
   };
   const choices = useMemo(() => topicChoices(cards, baseDate, period), [cards, baseDate, period]);
@@ -580,14 +583,14 @@ export const WeeklyDigest: React.FC = () => {
       const saved = await updateEventCard(card.id, { digest_exclude: true });
       if (!('digest_exclude' in saved)) {
         console.error('DBに digest_exclude 列がありません（sql/migrations/2026-09-21-event-cards-digest-exclude.sql）');
-        showError('設定できませんでした。設定が足りません。管理者に連絡してください。');
+        said('exclude', '設定できませんでした。設定が足りません。管理者に連絡してください。');
         return;
       }
       setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, digest_exclude: true } : c)));
-      showToast(`「${card.title}」を今後の週次配信から外しました`);
+      said('exclude', `✓ 「${card.title}」を今後の週次配信から外しました`);
     } catch (e) {
       console.error(e);
-      showError('設定できませんでした。');
+      said('exclude', '設定できませんでした。通信を確かめて、もう一度お試しください。');
     }
   };
 
@@ -629,14 +632,14 @@ export const WeeklyDigest: React.FC = () => {
       // DBに description 列が無い（マイグレーション未適用）と黙って落ちるので、返ってきた行で確認する
       if (description && !('description' in saved)) {
         console.error('DBに紹介文の列がありません（sql/migrations/2026-09-21-event-cards-description.sql）');
-        showError('紹介文は保存されませんでした。設定が足りません。管理者に連絡してください。');
+        said(`desc-${topic.id}`, '紹介文は保存されませんでした。設定が足りません。管理者に連絡してください。');
         return;
       }
       setCards((prev) => prev.map((c) => (c.id === topic.id ? { ...c, description } : c)));
-      showToast('紹介文を保存しました');
+      said(`desc-${topic.id}`, '✓ 保存しました');
     } catch (e) {
       console.error('紹介文の保存エラー:', e);
-      showError('紹介文を保存できませんでした。');
+      said(`desc-${topic.id}`, '紹介文を保存できませんでした。通信を確かめて、もう一度お試しください。');
     } finally {
       setSavingDesc(null);
     }
@@ -678,11 +681,11 @@ export const WeeklyDigest: React.FC = () => {
         pdfBase64,
       });
       setDescDrafts((prev) => ({ ...prev, [topic.id]: description }));
-      showToast('紹介文を作りました。読んで直してから「紹介文を保存」を押してください');
+      said(`desc-${topic.id}`, '✓ 紹介文を作りました。読んで直してから保存してください。');
     } catch (e) {
       console.error('紹介文の生成エラー:', e);
       const msg = e instanceof Error ? e.message : String(e);
-      showError(/429|RESOURCE_EXHAUSTED|quota/i.test(msg) ? 'AIの無料枠の回数制限にかかりました。1分ほど待ってからもう一度押してください。' : `紹介文を作れませんでした。${msg}`);
+      said(`desc-${topic.id}`, /429|RESOURCE_EXHAUSTED|quota/i.test(msg) ? 'AIの無料枠の回数制限にかかりました。1分ほど待ってからもう一度押してください。' : `紹介文を作れませんでした。${msg}`);
     } finally {
       setGeneratingDesc(null);
     }
@@ -701,21 +704,21 @@ export const WeeklyDigest: React.FC = () => {
       const saved = await updateEventCard(topic.id, { hero_crop: crop, hero_crop_y: crop.y, hero_source: heroSource });
       if (!('hero_crop' in saved)) {
         console.error('DBに hero_crop 列がありません（sql/migrations/2026-09-22-event-cards-hero-crop-json.sql）');
-        showError('切り抜きは保存されませんでした。設定が足りません。管理者に連絡してください。');
+        said(`crop-${topic.id}`, '切り抜きは保存されませんでした。設定が足りません。管理者に連絡してください。');
         return;
       }
       if (!('hero_source' in saved)) {
         // 列が無いときは updateEventCard が黙って外す。切り抜きだけは保存されている
         console.error('DBに hero_source 列がありません（sql/migrations/2026-10-26-event-cards-hero-source.sql）');
-        showError('切り抜きは保存しましたが、画像の元の選択は保存されませんでした。設定が足りません。管理者に連絡してください。');
+        said(`crop-${topic.id}`, '切り抜きは保存しましたが、画像の元の選択は保存されませんでした。設定が足りません。管理者に連絡してください。');
         setCards((prev) => prev.map((c) => (c.id === topic.id ? { ...c, hero_crop: crop, hero_crop_y: crop.y } : c)));
         return;
       }
       setCards((prev) => prev.map((c) => (c.id === topic.id ? { ...c, hero_crop: crop, hero_crop_y: crop.y, hero_source: heroSource } : c)));
-      showToast('切り抜きを保存しました');
+      said(`crop-${topic.id}`, '✓ 保存しました');
     } catch (e) {
       console.error(e);
-      showError('切り抜きの位置を保存できませんでした。');
+      said(`crop-${topic.id}`, '切り抜きを保存できませんでした。通信を確かめて、もう一度お試しください。');
     } finally {
       setSavingCrop(null);
     }
@@ -888,14 +891,14 @@ export const WeeklyDigest: React.FC = () => {
   /** validate: 形式チェックのみ / test: 自分にだけ / user: 入れたIDの1人にだけ / admins: 管理者 / broadcast: 全員 */
   const send = async (mode: LineSendMode) => {
     if (mode === 'user' && !testUserIdValid) {
-      showError('送り先を選んでください（まだ無ければ、下の「送る相手の登録」で名前と LINE のユーザーID を登録）');
+      said('user', '送る相手を選んでください。いなければ「相手を登録」から登録してください。');
       return;
     }
     if (mode === 'broadcast' && localLinkError()) return;
     if (mode === 'broadcast') {
       const ok = await appConfirm({
         title: '友だち全員に配信しますか？',
-        message: `${md(digest.from)}〜${md(digest.to)} の「今週のお知らせ」を公式LINEの友だち全員に送ります。取り消しはできません。先に「テスト送信」で見た目を確認してください。${pendingThisWeek ? `\n\n⚠ この配信日は ${fmtDateTime(pendingThisWeek.send_at)} に予約があります。いま送るなら、予約は取り消してください（二重配信になります）。` : ''}`,
+        message: `${md(digest.from)}〜${md(digest.to)} の「今週のお知らせ」を公式LINEの友だち全員に送ります。取り消しはできません。先に「管理者に送る」で見た目を確認してください。${pendingThisWeek ? `\n\n⚠ この配信日は ${fmtDateTime(pendingThisWeek.send_at)} に予約があります。いま送るなら、予約は取り消してください（二重配信になります）。` : ''}`,
         confirmLabel: '全員に配信する',
       });
       if (!ok) return;
@@ -909,12 +912,11 @@ export const WeeklyDigest: React.FC = () => {
       const result = await sendLineMessages(mode, messages, mode === 'user' ? { to: testUserId.trim() } : undefined);
       const label =
         mode === 'validate' ? '形式チェックOK。LINE に送れる内容です'
-        : mode === 'test' ? 'テスト送信しました（開発者用）。届いたLINEで見た目を確認してください'
+        : mode === 'test' ? '開発者に送りました。届いたLINEで見た目を確認してください'
         : mode === 'user' ? '入れたIDの人に送りました（＜テスト配信＞付き）'
         : mode === 'admins' ? `管理者${result.recipients ? `${result.recipients}人` : ''}に送りました。各自のLINEで見た目を確認してもらってください`
         : '友だち全員に配信しました';
-      setSendNote(`✅ ${label}（${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}）`);
-      showToast(label);
+      setSendNote(`✓ ${label}（${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}）`);
       if (mode !== 'validate') {
         // text は履歴の題名用（見出し「【関ヶ谷自治会 今週のお知らせ】11/9(月)〜11/15(日)」）。テキスト吹き出しは送らない
         await recordWeeklyDigestSend({ base_date: baseDate, mode, text: digestHeading(digest), messages, line_status: result.status, draft_id: draftId, draft_revision: draftRevision });
@@ -923,8 +925,7 @@ export const WeeklyDigest: React.FC = () => {
       }
     } catch (e: any) {
       console.error('LINE 送信エラー:', e);
-      setSendNote(`❌ ${e?.message ?? '送信に失敗しました'}`);
-      showError(e?.message ?? '送信に失敗しました');
+      setSendNote(`送信できませんでした。${e?.message ?? ''}`);
     } finally {
       setSending(null);
     }
@@ -958,8 +959,8 @@ export const WeeklyDigest: React.FC = () => {
   const schedule = async () => {
     if (localLinkError()) return;
     const at = new Date(scheduleAt);
-    if (!scheduleAt || Number.isNaN(at.getTime())) return showError('送る日時を入れてください');
-    if (at.getTime() < Date.now() + 60_000) return showError('送る日時は、いまより後にしてください');
+    if (!scheduleAt || Number.isNaN(at.getTime())) return said('schedule', '送る日時を入れてください。');
+    if (at.getTime() < Date.now() + 60_000) return said('schedule', '送る日時は、いまより後にしてください。');
     const ok = await appConfirm({
       title: 'この内容で予約しますか？',
       message: `${fmtDateTime(at.toISOString())} ごろ（最大5分遅れ）に、${md(digest.from)}〜${md(digest.to)} の「今週のお知らせ」を友だち全員に送ります。\n予約した時点の内容で送ります。あとで画面を直したときは、予約を取り消して予約し直してください。${pendingThisWeek ? '\n\n⚠ この配信日にはすでに予約があります。二重配信にならないよう、古い予約は取り消してください。' : ''}`,
@@ -967,7 +968,7 @@ export const WeeklyDigest: React.FC = () => {
     });
     if (!ok) return;
     setScheduling(true);
-    setSendNote(null);
+    said('schedule', null);
     try {
       const id = crypto.randomUUID();
       const messages = await buildMessages(`sched-${id.slice(0, 8)}`);
@@ -975,13 +976,11 @@ export const WeeklyDigest: React.FC = () => {
       await sendLineMessages('validate', messages);
       await createWeeklyDigestSchedule({ id, base_date: baseDate, send_at: at.toISOString(), messages, text: digestHeading(digest), content_key: contentKey, draft_id: draftId, draft_revision: draftRevision });
       const label = `${fmtDateTime(at.toISOString())} に予約しました`;
-      setSendNote(`⏰ ${label}`);
-      showToast(label);
+      said('schedule', `✓ ${label}`);
       loadSchedules();
     } catch (e: any) {
       console.error('予約エラー:', e);
-      setSendNote(`❌ ${e?.message ?? '予約できませんでした'}`);
-      showError(e?.message ?? '予約できませんでした');
+      said('schedule', `予約できませんでした。${e?.message ?? ''}`);
     } finally {
       setScheduling(false);
     }
@@ -993,10 +992,10 @@ export const WeeklyDigest: React.FC = () => {
     try {
       const done = await cancelWeeklyDigestSchedule(s.id);
       // 「⏰ … に予約しました」の表示が取り消し後も残っていたので、取り消せたら消す（2026-11-08）
-      if (done) setSendNote(null);
-      showToast(done ? '予約を取り消しました' : 'すでに送信が始まっていたため、取り消せませんでした');
+      // 取り消せたことは一覧の変化で分かるので知らせは出さない（UI ルール 1-5）
+      said('schedule', done ? null : 'すでに送信が始まっていたため、取り消せませんでした。');
     } catch (e: any) {
-      showError(e?.message ?? '取り消せませんでした');
+      said('schedule', `取り消せませんでした。${e?.message ?? ''}`);
     }
     loadSchedules();
   };
@@ -1008,9 +1007,9 @@ export const WeeklyDigest: React.FC = () => {
       const flex = messages.filter((m) => m.type === 'flex');
       // Flex Message Simulator は1メッセージずつ貼るので、複数あれば配列で（一押し → カルーセル の順）
       await navigator.clipboard.writeText(JSON.stringify(flex.length === 1 ? flex[0] : flex, null, 2));
-      showToast('Flex JSON をコピーしました（一押しとカルーセルの2つ。チラシ画像は送信時に付きます）');
+      said('flex', '✓ コピーしました。チラシ画像は送信時に付きます。');
     } catch {
-      showError('コピーできませんでした');
+      said('flex', 'コピーできませんでした。もう一度お試しください。');
     }
   };
   const alreadySentThisWeek = history.find((h) => h.mode === 'broadcast' && h.base_date === baseDate);
@@ -1055,8 +1054,18 @@ export const WeeklyDigest: React.FC = () => {
   };
   const total = counts.topic + counts.reports + counts.events;
 
+  /** 送信ボタン: 送信中に押されたら二重に送らず、そのことを知らせる（UI ルール 4-4・5-6） */
+  const trySend = (mode: LineSendMode) => {
+    if (sending !== null) return said('send', '送信中です。終わってから押してください。');
+    said('send', null);
+    send(mode);
+  };
+  /** いま選べる一押しの候補に「号が未公開」のものがあるか（印の意味を 1 文で添えるため） */
+  const hasDraftNewsletterChoice = [...choices.starred, ...choices.dueThisWeek, ...choices.others].some((c) => c.newsletter_status === 'draft');
+  const topicsFull = currentTopicIds.length >= MAX_TOPICS;
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {editingCardId && (
         <EventCardEditDialog
           cardId={editingCardId}
@@ -1076,215 +1085,212 @@ export const WeeklyDigest: React.FC = () => {
           }}
         />
       )}
-      <div className="bg-white p-6 rounded-2xl shadow border border-slate-200">
-        <div>
-          <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-            <Send size={20} className="text-emerald-600" />
-            週次配信（今週のお知らせ）
-          </h2>
-          <p className="text-sm text-slate-600 mt-1">
-            公開中の予定とレポートから、公式LINEで流すカードを自動で組み立てます。下の「LINE に送る」からテスト送信で確かめてから配信してください。
-          </p>
-        </div>
-        {/* 配信の曜日・配信日（題名の右に置いていたが、画面幅によって説明文の下に回り込んで見つけにくかったので独立した行に。2026-10-27） */}
-        <div className="mt-3 flex items-center gap-x-3 gap-y-2 flex-wrap px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-          <label className="text-base font-bold text-slate-800 flex items-center gap-2">
-            配信の曜日
-            <select
-              value={weekday ?? toDate(baseDate).getDay()}
-              onChange={(e) => changeWeekday(Number(e.target.value))}
-              className="text-base font-bold border-2 border-slate-400 rounded-lg px-2 py-1.5 bg-white"
-              title="毎週この曜日に配信する。選ぶと配信日が直近のその曜日になり、下の配信予定の表もこの曜日で並びます（次回も覚えます）"
-            >
+      <PageTitle
+        actions={
+          <Button variant="text" icon={<RefreshCw size={16} aria-hidden />} onClick={() => load()}>
+            再読み込み
+          </Button>
+        }
+      >
+        週次配信
+      </PageTitle>
+
+      {/* 配信の曜日・配信日（題名の右に置いていたが、画面幅によって説明文の下に回り込んで見つけにくかったので独立した行に。2026-10-27） */}
+      <Panel title="配信日">
+        <div className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-start">
+          <Field label="配信の曜日" htmlFor="weekly-weekday" className="md:w-40">
+            <select id="weekly-weekday" value={weekday ?? toDate(baseDate).getDay()} onChange={(e) => changeWeekday(Number(e.target.value))} className={selectClass}>
               {WEEK.map((w, i) => (
                 <option key={i} value={i}>
                   {w}曜
                 </option>
               ))}
             </select>
-          </label>
-          <label className="text-base font-bold text-slate-800 flex items-center gap-2">
-            配信日
-            <input
-              type="date"
-              value={baseDate}
-              onChange={(e) => setBaseDate(e.target.value)}
-              className="text-base border-2 border-slate-400 rounded-lg px-2 py-1.5 bg-white"
-              title="曜日と違う日に送るときはここで日付を選ぶ"
-            />
-          </label>
+          </Field>
+          <Field label="配信日" htmlFor="weekly-base-date" className="md:w-48">
+            <input id="weekly-base-date" type="date" value={baseDate} onChange={(e) => setBaseDate(e.target.value)} className={inputClass} />
+          </Field>
           {/* 内容の期間（2026-11-08）。ふだんは自動（日曜配信なら翌月〜日）。念のため手で動かせる。下書きに残る */}
-          <label className="text-base font-bold text-slate-800 flex items-center gap-2 flex-wrap">
-            内容の期間
-            <input
-              type="date"
-              value={week.from}
-              onChange={(e) => e.target.value && changePeriod({ from: e.target.value, to: week.to < e.target.value ? e.target.value : week.to })}
-              className={`text-base border-2 rounded-lg px-2 py-1.5 bg-white ${period ? 'border-amber-500' : 'border-slate-400'}`}
-              title="「今週の予定」に載せる期間の初日。見出し・カードの日付もこれになる"
-            />
-            〜
-            <input
-              type="date"
-              value={week.to}
-              min={week.from}
-              onChange={(e) => e.target.value && changePeriod({ from: week.from, to: e.target.value < week.from ? week.from : e.target.value })}
-              className={`text-base border-2 rounded-lg px-2 py-1.5 bg-white ${period ? 'border-amber-500' : 'border-slate-400'}`}
-              title="「今週の予定」に載せる期間の最終日"
-            />
-            {period ? (
-              <button type="button" onClick={() => changePeriod(null)} className="text-sm font-normal text-amber-800 underline hover:text-amber-900" title="配信日から自動で決めた期間に戻す">
-                手で調整中（自動 {md(autoWeek.from)}〜{md(autoWeek.to)} に戻す）
-              </button>
-            ) : (
-              <span className="text-sm font-normal text-slate-500">配信日から自動{toDate(baseDate).getDay() === 0 ? '（日曜配信なので翌月曜〜日曜）' : '（配信日から7日間）'}</span>
-            )}
-          </label>
-          <button
-            onClick={() => load()}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition ml-auto"
-            title="予定データを読み直す"
-          >
-            <RefreshCw size={14} /> 読み直す
-          </button>
-        </div>
-        {/* 配信予定の表（配信日1つにつき下書き1つ。下書きは一押しの選択・外した予定・リンク先・手で直した吹き出しを自動保存） */}
-        <div className="mt-4">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-1.5">
-            <p className="text-sm font-bold text-slate-600">
-              配信予定（{WEEK[toDate(baseDate).getDay()]}曜配信・今週から{WEEKS_AHEAD}週先まで）
+          <div className="min-w-0 md:flex-1">
+            <p className={`${labelClass} flex items-center gap-2`}>
+              内容の期間
+              {period && <Badge tone="yellow">手動</Badge>}
             </p>
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-              <span className="flex items-center gap-1">{draftStatus}</span>
-              {draftId && (
-                <button onClick={discardDraft} className="flex items-center gap-1 hover:text-red-600" title="この配信日の下書きを消して、自動で組み立てた状態に戻す">
-                  <Trash2 size={11} /> この配信日の下書きを捨てる
-                </button>
+            <div className="mt-1 flex items-center gap-2">
+              <input
+                type="date"
+                aria-label="内容の期間の初日"
+                value={week.from}
+                onChange={(e) => e.target.value && changePeriod({ from: e.target.value, to: week.to < e.target.value ? e.target.value : week.to })}
+                className={inputClass}
+              />
+              <span aria-hidden>〜</span>
+              <input
+                type="date"
+                aria-label="内容の期間の最終日"
+                value={week.to}
+                min={week.from}
+                onChange={(e) => e.target.value && changePeriod({ from: week.from, to: e.target.value < week.from ? week.from : e.target.value })}
+                className={inputClass}
+              />
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+              {period ? (
+                <>
+                  <span>
+                    自動なら {md(autoWeek.from)}〜{md(autoWeek.to)}
+                  </span>
+                  <Button variant="text" onClick={() => changePeriod(null)}>
+                    自動に戻す
+                  </Button>
+                </>
+              ) : (
+                <span>自動（{toDate(baseDate).getDay() === 0 ? '日曜配信なので翌月曜〜日曜' : '配信日から7日間'}）</span>
               )}
-            </span>
+            </div>
           </div>
-          <div className="overflow-x-auto rounded-lg border border-slate-200">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="px-3 py-1.5 text-left font-bold whitespace-nowrap">配信日</th>
-                  <th className="px-3 py-1.5 text-left font-bold whitespace-nowrap">下書き</th>
-                  <th className="px-3 py-1.5 text-left font-bold whitespace-nowrap">予約・配信</th>
-                  <th className="px-3 py-1.5" />
-                </tr>
-              </thead>
-              <tbody>
-                {weekRows.map((r) => {
-                  const isOpen = r.date === baseDate;
-                  const sc = r.schedule;
-                  const changed = isOpen && sc?.status === 'scheduled' && sc.content_key !== contentKey;
-                  const st = sc ? SCHEDULE_STATUS_LABEL[sc.status] : null;
-                  return (
-                    <tr key={r.date} className={`border-t border-slate-100 ${isOpen ? 'bg-emerald-50' : r.past ? 'text-slate-600' : ''}`}>
-                      <td className="px-3 py-1.5 whitespace-nowrap">
-                        <span className="font-bold">{md(r.date)}</span>
-                        {isOpen && <span className="ml-1.5 text-xs text-emerald-700">開いています</span>}
-                      </td>
-                      <td className="px-3 py-1.5 whitespace-nowrap">
-                        {r.draft ? (
-                          <span className="text-slate-700">✓ 作成済み{r.draft.revision ? ` #${r.draft.revision}` : ''} <span className="text-slate-600">（更新 {fmtDateTime(r.draft.updated_at)}）</span></span>
-                        ) : isOpen && draftId ? (
-                          <span className="text-slate-700">✓ 作成済み</span>
-                        ) : (
-                          <span className="text-slate-600">未作成（自動のまま）</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-1.5">
-                        {r.sent ? (
-                          <span className="font-bold text-emerald-700">✓ 送信済み {fmtDateTime(r.sent.sent_at)}</span>
-                        ) : sc && st ? (
-                          <span className="flex flex-wrap items-center gap-1.5">
-                            <span className={`px-1.5 py-0.5 rounded font-bold ${st.cls}`}>{st.label}</span>
-                            <span>{fmtDateTime(sc.status === 'sent' && sc.sent_at ? sc.sent_at : sc.send_at)}</span>
-                            {sc.status === 'scheduled' && (
-                              <button onClick={() => cancelSchedule(sc)} className="text-slate-600 hover:text-red-600 underline">
-                                取り消す
-                              </button>
-                            )}
-                            {changed && <span className="text-amber-700 font-bold">⚠ 予約後に内容が変わっています（送られるのは予約した時点の内容）</span>}
-                            {sc.status === 'failed' && sc.error && <span className="text-red-600 break-all">理由: {sc.error}</span>}
-                          </span>
-                        ) : r.past ? (
-                          <span className="text-slate-600">配信なし</span>
-                        ) : (
-                          <span className="font-bold text-amber-700">未予約</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-1.5 text-right whitespace-nowrap">
-                        {!isOpen && (
-                          <button
-                            onClick={() => setBaseDate(r.date)}
-                            className="px-2.5 py-1 font-bold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
-                            title="この配信日を開く（下書きがあれば続きから）"
-                          >
-                            {r.draft ? '開く' : 'この週を作る'}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <p className="text-xs text-slate-600 mt-1">
-            下書きは配信日ごとに1つ。配信日を開いて一押し・リンク先・吹き出しを直すと自動で保存されます。予約は下の「LINE に送る」から配信日ごとに行います。別の曜日に送るときは右上の「配信日」で日付を選んでください。
-          </p>
         </div>
+      </Panel>
 
-        {loading ? (
-          <div className="flex items-center gap-2 text-slate-600 text-sm py-10 justify-center">
-            <Loader2 size={16} className="animate-spin" /> 予定を読み込み中…
-          </div>
-        ) : (
+      {/* 配信予定の表（配信日1つにつき下書き1つ。下書きは一押しの選択・外した予定・リンク先を自動保存） */}
+      <Panel
+        title="配信予定"
+        actions={
           <>
+            <span className="flex items-center gap-1 text-sm text-slate-600">{draftStatus}</span>
+            {draftId && (
+              <Button variant="text" icon={<Trash2 size={16} aria-hidden />} onClick={discardDraft}>
+                下書きを削除
+              </Button>
+            )}
+            <Said text={saidOf('draft')} />
+          </>
+        }
+      >
+        <p className="mb-4 text-sm text-slate-600">
+          {WEEK[toDate(baseDate).getDay()]}曜配信・今週から{WEEKS_AHEAD}週先まで。下書きは配信日ごとに1つで、直すと自動で保存します。
+        </p>
+        <div className="relative overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-100 text-slate-700">
+              <tr>
+                <th className="px-2 py-2 text-left font-bold whitespace-nowrap">配信日</th>
+                <th className="px-2 py-2 text-left font-bold whitespace-nowrap">下書き</th>
+                <th className="px-2 py-2 text-left font-bold whitespace-nowrap">予約・配信</th>
+                <th className="px-2 py-2">
+                  <span className="sr-only">操作</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {weekRows.map((r) => {
+                const isOpen = r.date === baseDate;
+                const sc = r.schedule;
+                const changed = isOpen && sc?.status === 'scheduled' && sc.content_key !== contentKey;
+                const st = sc ? SCHEDULE_STATUS_LABEL[sc.status] : null;
+                return (
+                  <tr key={r.date} className={isOpen ? 'bg-primary-50' : r.past ? 'text-slate-600' : ''}>
+                    <td className="px-2 py-2 whitespace-nowrap">
+                      <span className="font-bold">{md(r.date)}</span>
+                      {isOpen && (
+                        <Badge tone="blue" className="ml-2">
+                          表示中
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="px-2 py-2 whitespace-nowrap">
+                      {r.draft ? (
+                        <span className="text-slate-700">
+                          作成済み{r.draft.revision ? ` #${r.draft.revision}` : ''} <span className="text-slate-600">（更新 {fmtDateTime(r.draft.updated_at)}）</span>
+                        </span>
+                      ) : isOpen && draftId ? (
+                        <span className="text-slate-700">作成済み</span>
+                      ) : (
+                        <span className="text-slate-600">未作成</span>
+                      )}
+                    </td>
+                    <td className="px-2 py-2">
+                      {r.sent ? (
+                        <span className="flex flex-wrap items-center gap-2">
+                          <Badge tone="green">送信済み</Badge>
+                          <span>{fmtDateTime(r.sent.sent_at)}</span>
+                        </span>
+                      ) : sc && st ? (
+                        <span className="flex flex-wrap items-center gap-2">
+                          <Badge tone={st.tone}>{st.label}</Badge>
+                          <span>{fmtDateTime(sc.status === 'sent' && sc.sent_at ? sc.sent_at : sc.send_at)}</span>
+                          {sc.status === 'scheduled' && (
+                            <Button variant="text" onClick={() => cancelSchedule(sc)}>
+                              取り消す
+                            </Button>
+                          )}
+                          {changed && <span className="font-bold text-amber-800">予約後に内容が変わっています。送るのは予約した時点の内容です。</span>}
+                          {sc.status === 'failed' && sc.error && <span className="text-red-700 break-all">理由: {sc.error}</span>}
+                        </span>
+                      ) : r.past ? (
+                        <span className="text-slate-600">配信なし</span>
+                      ) : (
+                        <Badge tone="yellow">未予約</Badge>
+                      )}
+                    </td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap">
+                      {!isOpen && (
+                        <Button variant="text" onClick={() => setBaseDate(r.date)}>
+                          {r.draft ? '開く' : '作成'}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      <Panel title="載せる内容">
+        {loading ? (
+          <DelayedSpinner label="予定を読み込み中…" />
+        ) : (
+          <div className="space-y-6">
             {/* 内訳（何が何件入ったか） */}
-            <div className="flex flex-wrap gap-2 mt-4 text-sm">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
               {[
                 ['⭐ 一押し', counts.topic, MAX_TOPICS],
                 ['📰 レポート', counts.reports, LIMITS.reports],
                 ['📅 予定', counts.events, LIMITS.events],
               ].map(([label, n, max]) => (
-                <span
-                  key={String(label)}
-                  className={`px-2 py-1 rounded-full border ${Number(n) > 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-slate-50 border-slate-200 text-slate-600'}`}
-                >
+                <span key={String(label)} className={Number(n) > 0 ? '' : 'text-slate-600'}>
                   {label} {n}
                   {max !== null ? `/${max}` : ''}件
                 </span>
               ))}
-              <span className="px-2 py-1 text-slate-600">合計 {total} 件</span>
+              <span className="font-bold">合計 {total} 件</span>
             </div>
-            {total === 0 && (
-              <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-3">
-                この配信日の範囲に予定がありません。予定が登録・公開されているか、配信日を確認してください。
-              </p>
-            )}
+            {total === 0 && <Notice tone="warn">この配信日の範囲に予定がありません。予定が登録・公開されているか、配信日を確かめてください。</Notice>}
 
             {/* ⭐一押しを人が選ぶ（最大 MAX_TOPICS 件・チェックした順。▲▼で入れ替え）。外れた予定は今週の範囲内なら「今週の予定」に普通の行として載る */}
-            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-sm">
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span className="font-bold text-slate-700">⭐ 今週の一押し（最大{MAX_TOPICS}件・チェックした順）</span>
-                <span className="text-slate-600">
-                  {topicIds === undefined ? '自動: ⭐候補のうち直近の1件' : topicIds.length === 0 ? '今週は一押しなし（今週の予定のカードだけ）' : `${topicIds.length}件を選択中`}
+            <section>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-bold text-slate-800">一押し</h3>
+                <span className="text-sm text-slate-600">
+                  {topicIds === undefined ? '自動（⭐候補のうち直近の1件）' : topicIds.length === 0 ? '一押しなし（今週の予定のカードだけ）' : `${topicIds.length}件を選択中`}
                 </span>
                 {topicIds !== undefined && (
-                  <button onClick={() => changeTopics(undefined)} className="text-slate-600 hover:text-slate-800 underline">
+                  <Button variant="text" onClick={() => changeTopics(undefined)}>
                     自動に戻す
-                  </button>
+                  </Button>
                 )}
                 {topicIds === undefined && currentTopicIds.length > 0 && (
-                  <button onClick={() => changeTopics([])} className="text-slate-600 hover:text-slate-800 underline">
-                    今週は一押しなし
-                  </button>
+                  <Button variant="text" onClick={() => changeTopics([])}>
+                    一押しなしにする
+                  </Button>
                 )}
               </div>
-              <div className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+              <p className="text-sm text-slate-600">
+                最大{MAX_TOPICS}件。チェックした順にカードに載ります。{topicsFull ? `上限の${MAX_TOPICS}件に達しているので、ほかを選ぶときは先にどれかを外してください。` : ''}
+              </p>
+              <div className="mt-2 grid gap-x-4 md:grid-cols-2">
                 {[
                   ...choices.starred.map((c) => ({ c, star: true })),
                   ...choices.dueThisWeek.map((c) => ({ c, star: false })),
@@ -1294,353 +1300,326 @@ export const WeeklyDigest: React.FC = () => {
                   const due = topicDeadline(c, week);
                   const on = currentTopicIds.includes(c.id);
                   const order = currentTopicIds.indexOf(c.id);
-                  const disabled = !on && currentTopicIds.length >= MAX_TOPICS;
+                  const disabled = !on && topicsFull;
                   return (
-                    <div key={c.id} className="flex items-center gap-1.5 min-w-0">
-                    <label className={`flex items-center gap-1.5 cursor-pointer select-none min-w-0 ${disabled ? 'opacity-40' : ''} ${on ? 'text-slate-800 font-bold' : 'text-slate-600'}`}>
-                      <input type="checkbox" checked={on} disabled={disabled} onChange={() => toggleTopic(c.id)} />
-                      {on && <span className="text-xs px-1 rounded bg-amber-500 text-white">{order + 1}</span>}
-                      <span className="truncate">
-                        {star ? '⭐ ' : ''}
-                        {md(c.event_date!)} {c.title}
-                        {c.newsletter_status === 'draft' && (
-                          <span className="ml-1 text-xs px-1 rounded bg-slate-200 text-slate-700" title="この予定の号はまだ公開前です。配信はできますが、記事へのリンクは付かず、チラシPDFがあればそちらにつなぎます">
-                            {c.newsletter_title ?? '号'}・未公開
-                          </span>
-                        )}
-                        {due?.thisWeek && (
-                          <span className="ml-1 text-xs px-1 rounded bg-red-100 text-red-700 font-bold">
-                            ⏰今週締切 {md(due.deadline)}{due.guessed ? '頃' : ''}
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                    {/* 一押しが2件あるときの順番の入れ替え（1番目がカードの上になる） */}
-                    {on && currentTopicIds.length > 1 && (
-                      <span className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => moveTopic(c.id, -1)}
-                          disabled={order === 0}
-                          className="p-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-30"
-                          title="1つ上へ（カードで先に出す）"
-                        >
-                          <ChevronUp size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveTopic(c.id, 1)}
-                          disabled={order === currentTopicIds.length - 1}
-                          className="p-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-30"
-                          title="1つ下へ"
-                        >
-                          <ChevronDown size={14} />
-                        </button>
-                      </span>
-                    )}
+                    <div key={c.id} className="flex items-center gap-2 min-w-0">
+                      <label className={`flex flex-1 items-center gap-2 min-h-11 select-none min-w-0 ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'} ${on ? 'text-slate-900' : 'text-slate-700'}`}>
+                        <input type="checkbox" className="h-5 w-5 shrink-0" checked={on} disabled={disabled} onChange={() => toggleTopic(c.id)} />
+                        {on && <Badge tone="yellow">{order + 1}</Badge>}
+                        <span className="truncate">
+                          {star ? '⭐ ' : ''}
+                          {md(c.event_date!)} {c.title}
+                          {c.newsletter_status === 'draft' && (
+                            <Badge tone="grey" className="ml-1">
+                              {c.newsletter_title ?? '号'}・未公開
+                            </Badge>
+                          )}
+                          {due?.thisWeek && (
+                            <Badge tone="red" className="ml-1">
+                              今週締切 {md(due.deadline)}
+                              {due.guessed ? '頃' : ''}
+                            </Badge>
+                          )}
+                        </span>
+                      </label>
+                      {/* 一押しが2件あるときの順番の入れ替え（1番目がカードの上になる） */}
+                      {on && currentTopicIds.length > 1 && (
+                        <span className="flex items-center gap-1 shrink-0">
+                          <Button className="w-11 !px-0" onClick={() => moveTopic(c.id, -1)} disabled={order === 0} aria-label="1つ上へ">
+                            <ChevronUp size={16} aria-hidden />
+                          </Button>
+                          <Button className="w-11 !px-0" onClick={() => moveTopic(c.id, 1)} disabled={order === currentTopicIds.length - 1} aria-label="1つ下へ">
+                            <ChevronDown size={16} aria-hidden />
+                          </Button>
+                        </span>
+                      )}
                     </div>
                   );
                 })}
               </div>
-            </div>
+              {hasDraftNewsletterChoice && <p className="mt-2 text-sm text-slate-600">「未公開」の号の予定は、記事へのリンクが付きません（チラシPDFがあればそちらにつなぎます）。</p>}
+            </section>
 
             {/* 拾われた予定の一覧。チェックを外すとこの週のカードから消える。「今後も載せない」は予定カードに保存 */}
             {digestItems.length > 0 && (
-              <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                <p className="text-sm font-bold text-slate-600 mb-1">
-                  載せる予定（チェックを外すと今週の配信から外れます）
-                  {excluded.size > 0 && <span className="ml-2 font-normal text-amber-700">{excluded.size}件を外しています</span>}
-                </p>
-                <ul className="space-y-0.5">
+              <section>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-bold text-slate-800">載せる予定</h3>
+                  {excluded.size > 0 && <Badge tone="yellow">{excluded.size}件を除外中</Badge>}
+                  <Said text={saidOf('exclude')} />
+                </div>
+                <p className="text-sm text-slate-600">チェックを外すと、今週の配信から外れます。「今後も載せない」は以後の週も外します（カレンダーには載ります）。</p>
+                <ul className="mt-2 divide-y divide-slate-200">
                   {digestItems.map(({ card, section }) => {
                     const on = !excluded.has(card.id);
                     return (
-                      <li key={card.id} className="flex items-center gap-2 text-sm">
-                        <label className={`flex items-center gap-1.5 cursor-pointer select-none flex-1 min-w-0 ${on ? 'text-slate-700' : 'text-slate-600 line-through'}`}>
-                          <input type="checkbox" checked={on} onChange={() => toggleExcluded(card.id)} />
-                          <span className="shrink-0 text-slate-600 w-24">{section}</span>
+                      <li key={card.id} className="flex flex-col py-1 md:flex-row md:items-center md:gap-2">
+                        <label className={`flex flex-1 items-center gap-2 min-h-11 cursor-pointer select-none min-w-0 ${on ? 'text-slate-800' : 'text-slate-500 line-through'}`}>
+                          <input type="checkbox" className="h-5 w-5 shrink-0" checked={on} onChange={() => toggleExcluded(card.id)} />
+                          <span className="shrink-0 w-24 text-sm text-slate-600">{section}</span>
                           <span className="truncate">
                             {card.event_date ? md(card.event_date) : ''} {card.title}
                             {card.newsletter_status === 'draft' && (
-                              <span className="ml-1 text-xs px-1 rounded bg-slate-200 text-slate-700" title="この予定の号はまだ公開前です。配信はできますが、記事へのリンクは付かず、チラシPDFがあればそちらにつなぎます">
+                              <Badge tone="grey" className="ml-1">
                                 {card.newsletter_title ?? '号'}・未公開
-                              </span>
+                              </Badge>
                             )}
                           </span>
                         </label>
-                        <button
-                          onClick={() => excludeForever(card)}
-                          className="shrink-0 text-xs text-slate-600 hover:text-red-600"
-                          title="予定に「週次配信に載せない」を付けて、今後の配信にも出さない（役員向け会議など）"
-                        >
-                          🚫 今後も載せない
-                        </button>
+                        <Button variant="text" className="self-start shrink-0 md:self-auto" onClick={() => excludeForever(card)}>
+                          今後も載せない
+                        </Button>
                       </li>
                     );
                   })}
                 </ul>
-              </div>
+              </section>
             )}
-            {/* ⭐一押しごとの設定: 紹介文（予定カードに保存）／リンク先／チラシの切り出し位置 */}
-            {digest.topics.map((t, i) => {
-              const draft = descDrafts[t.id] ?? '';
-              const dirty = draft.trim() !== (t.description ?? '').trim();
-              const kinds = availableLinkKinds(t);
-              const currentKind = topicLink(t, linkKinds[t.id])?.kind ?? null;
-              const flyer = flyers[t.id];
-              const imgSrc = topicImageSource(t, imageKinds[t.id]);
-              const imageKindOptions = availableImageKinds(t);
-              const currentImageKind = topicImageKind(t, imageKinds[t.id]);
-              // 元の選択が変わった（保存値と違う）か。自動（null）と「自動で選ばれる元を明示的に選んだ」は同じ扱い
-              const imageKindDirty = topicImageKind(t) !== currentImageKind;
-              const savedCrop = normalizeCrop(t.hero_crop, t.hero_crop_y);
-              const curCrop = normalizeCrop(crops[t.id]);
-              const page = imgSrc?.kind === 'pdf' ? topicPage(t) : 1;
-              const pageDirty = imgSrc?.kind === 'pdf' && page !== heroPageOf(t.hero_crop);
-              const cropDirty =
-                imageKindDirty || pageDirty || curCrop.x !== savedCrop.x || curCrop.y !== savedCrop.y || curCrop.scale !== savedCrop.scale || (curCrop.aspect ?? null) !== (savedCrop.aspect ?? null);
-              return (
-                <div key={t.id} className={`mt-3 rounded-lg border px-3 py-2 ${t.description ? 'border-slate-200 bg-slate-50' : 'border-amber-200 bg-amber-50'}`}>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="text-sm font-bold text-slate-600">
-                      ⭐ 一押し{digest.topics.length > 1 ? `${i + 1}` : ''}「{t.title}」
-                      {t.newsletter_title && (
-                        <span className="ml-1 font-normal text-slate-600" title="この予定が登録されている号。同じ催しが別の号にもあるときの見分けに">
-                          （{t.newsletter_title}{t.newsletter_status === 'draft' ? '・未公開' : ''}）
-                        </span>
-                      )}{' '}
-                      の紹介文（1〜2文）
+          </div>
+        )}
+      </Panel>
+
+      {/* ⭐一押しごとの設定: 紹介文（予定カードに保存）／リンク先／チラシの切り出し位置 */}
+      {!loading &&
+        digest.topics.map((t, i) => {
+          const draft = descDrafts[t.id] ?? '';
+          const dirty = draft.trim() !== (t.description ?? '').trim();
+          const kinds = availableLinkKinds(t);
+          const currentKind = topicLink(t, linkKinds[t.id])?.kind ?? null;
+          const flyer = flyers[t.id];
+          const imgSrc = topicImageSource(t, imageKinds[t.id]);
+          const imageKindOptions = availableImageKinds(t);
+          const currentImageKind = topicImageKind(t, imageKinds[t.id]);
+          // 元の選択が変わった（保存値と違う）か。自動（null）と「自動で選ばれる元を明示的に選んだ」は同じ扱い
+          const imageKindDirty = topicImageKind(t) !== currentImageKind;
+          const savedCrop = normalizeCrop(t.hero_crop, t.hero_crop_y);
+          const curCrop = normalizeCrop(crops[t.id]);
+          const page = imgSrc?.kind === 'pdf' ? topicPage(t) : 1;
+          const pageDirty = imgSrc?.kind === 'pdf' && page !== heroPageOf(t.hero_crop);
+          const cropDirty =
+            imageKindDirty || pageDirty || curCrop.x !== savedCrop.x || curCrop.y !== savedCrop.y || curCrop.scale !== savedCrop.scale || (curCrop.aspect ?? null) !== (savedCrop.aspect ?? null);
+          return (
+            <Panel
+              key={t.id}
+              title={`一押し${digest.topics.length > 1 ? `${i + 1}` : ''}「${t.title}」`}
+              actions={
+                <Button variant="text" icon={<Pencil size={16} aria-hidden />} onClick={() => setEditingCardId(t.id)}>
+                  予定を編集
+                </Button>
+              }
+            >
+              {/* この予定が登録されている号（同じ催しが別の号にもあるときの見分けに） */}
+              {t.newsletter_title && (
+                <p className="mb-4 text-sm text-slate-600">
+                  {t.newsletter_title}
+                  {t.newsletter_status === 'draft' ? '・未公開' : ''}
+                </p>
+              )}
+              <div className="space-y-6">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor={`desc-${t.id}`} className={labelClass}>
+                      紹介文
                     </label>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => setEditingCardId(t.id)}
-                        className="flex items-center gap-1 px-3 py-1 text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
-                        title="日時・場所・記事リンク・由来PDFなど、予定の全項目を編集します（予定タブと同じ画面）"
-                      >
-                        <Pencil size={12} /> この予定を編集
-                      </button>
-                      {hasGeminiEventAccess() && (
-                        <button
-                          onClick={() => generateDescription(t)}
-                          disabled={generatingDesc !== null || savingDesc === t.id}
-                          className="flex items-center gap-1 px-3 py-1 text-sm font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-lg hover:bg-amber-200 transition disabled:opacity-40"
-                          title={`AIが${t.source_pdf_url ? 'チラシPDF' : t.linked_article_id ? 'リンク記事' : 'タイトルと情報'}から1〜2文の紹介文を作ります。読んで直してから保存してください`}
-                        >
-                          {generatingDesc === t.id ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-                          {generatingDesc === t.id ? '作っています…' : 'AIで紹介文を作る'}
-                        </button>
-                      )}
-                      <button
-                        onClick={() => saveDescription(t)}
-                        disabled={savingDesc === t.id || !dirty}
-                        className="flex items-center gap-1 px-3 py-1 text-sm font-bold text-white bg-slate-700 rounded-lg hover:bg-slate-800 transition disabled:opacity-40"
-                      >
-                        {savingDesc === t.id ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
-                        {savingDesc === t.id ? '保存しています…' : '紹介文を保存'}
-                      </button>
-                    </div>
+                    {!t.description && <Badge tone="yellow">未入力</Badge>}
                   </div>
+                  <p className="mt-1 text-sm text-slate-600">1〜2文。保存すると予定にも残り、次回以降も使われます。</p>
                   <textarea
+                    id={`desc-${t.id}`}
                     value={draft}
                     onChange={(e) => setDescDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))}
                     rows={2}
-                    placeholder="例: 地元の作品展示と演奏会。お茶を飲みながら気軽に楽しめます。"
-                    className="w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5 resize-none leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                    className={`${textareaClass} mt-1 resize-none`}
                   />
-                  <p className="text-xs text-slate-600 mt-1">
-                    {t.description
-                      ? '保存すると予定にも残り、次回以降もこの紹介文が使われます。'
-                      : 'まだ紹介文がありません。ここで入力（または「AIで紹介文を作る」）して保存すると、カードに載ります（予定にも保存されます）。'}{' '}
-                    {hasGeminiEventAccess() && 'AIの文は必ず読んで直してから保存してください。'} {draft.length} 文字
-                  </p>
+                  <p className="mt-1 text-sm text-slate-600">{draft.length} 文字</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      icon={<Check size={16} aria-hidden />}
+                      busy={savingDesc === t.id}
+                      busyLabel="保存中…"
+                      onClick={() => {
+                        if (!dirty) return said(`desc-${t.id}`, '紹介文を直してから保存してください。');
+                        saveDescription(t);
+                      }}
+                    >
+                      紹介文を保存
+                    </Button>
+                    {hasGeminiEventAccess() && (
+                      <Button
+                        variant="text"
+                        icon={<Sparkles size={16} aria-hidden />}
+                        busy={generatingDesc === t.id}
+                        busyLabel="作成中…"
+                        onClick={() => {
+                          if (generatingDesc !== null || savingDesc === t.id) return said(`desc-${t.id}`, 'ほかの処理が終わってから押してください。');
+                          generateDescription(t);
+                        }}
+                      >
+                        AIで紹介文を作成
+                      </Button>
+                    )}
+                    <Said text={saidOf(`desc-${t.id}`)} />
+                  </div>
+                </div>
 
-                  <div className="mt-2 grid gap-3 sm:grid-cols-2">
-                    {/* リンク先（チラシPDF／記事。予定ページはカードと同じ情報しか無いので使わない） */}
-                    <div className="text-sm">
-                      <p className="font-bold text-slate-600 mb-1">「詳しく見る」のリンク先</p>
-                      <div className="flex flex-wrap gap-2">
-                        {/* 2種類を常に並べ、この予定に無いものはグレーアウト（押せない） */}
-                        {LINK_KINDS.map((k) => {
-                          const available = kinds.includes(k);
-                          const on = currentKind === k;
+                <div className="grid gap-6 md:grid-cols-2">
+                  {/* リンク先（チラシPDF／記事。予定ページはカードと同じ情報しか無いので使わない） */}
+                  <fieldset className="min-w-0">
+                    <legend className={labelClass}>「詳しく見る」のリンク先</legend>
+                    <div className="mt-1 flex flex-col">
+                      {/* 2種類を常に並べ、この予定に無いものは選べない（理由を横に書く） */}
+                      {LINK_KINDS.map((k) => {
+                        const available = kinds.includes(k);
+                        const on = currentKind === k;
+                        const reason = available ? '' : k === 'pdf' ? 'この予定にはありません' : t.linked_article_id ? '号が未公開のため選べません' : 'この予定にはありません';
+                        return (
+                          <label key={k} className={`flex min-h-11 flex-wrap items-center gap-2 ${available ? 'cursor-pointer text-slate-800' : 'cursor-not-allowed text-slate-500'}`}>
+                            <input
+                              type="radio"
+                              name={`link-${t.id}`}
+                              className="h-5 w-5"
+                              disabled={!available}
+                              checked={on}
+                              onChange={() => available && setLinkKinds((prev) => ({ ...prev, [t.id]: k }))}
+                            />
+                            {LINK_KIND_LABEL[k]}
+                            {reason && <span className="text-sm text-slate-600">{reason}</span>}
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {(kinds.length === 0 || kinds.length === 2) && (
+                      <p className="mt-1 text-sm text-slate-600">
+                        {kinds.length === 0 ? 'チラシも記事も無いので、「詳しく見る」ボタンは付きません。' : '指定しなければ チラシPDF → 記事 の順です。'}
+                      </p>
+                    )}
+                  </fieldset>
+
+                  {/* カード画像の元（チラシPDF／記事の写真／回覧板の先頭PDF）と切り出し（拡大縮小＋ドラッグで位置決め） */}
+                  <div className="min-w-0">
+                    <p className={labelClass}>カードの画像</p>
+                    {imageKindOptions.length > 0 && (
+                      <div className="mt-1 flex flex-col">
+                        {/* 3種類を常に並べ、この予定に無いものは選べない（理由を横に書く）。リンク先とは別に選べる */}
+                        {IMAGE_KINDS.map((k) => {
+                          const available = imageKindOptions.includes(k);
+                          const on = currentImageKind === k;
+                          const note = !available
+                            ? k === 'pdf'
+                              ? 'この予定にはありません'
+                              : k === 'photo'
+                                ? 'リンク記事に写真がありません'
+                                : '回覧板にPDFがありません'
+                            : k === 'newsletter_pdf'
+                              ? '回覧板の1ページ目。内容と合わないことがあります'
+                              : '';
                           return (
-                            <label
-                              key={k}
-                              className={`flex items-center gap-1 px-2 py-1 rounded-full border ${
-                                !available
-                                  ? 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed line-through'
-                                  : on
-                                    ? 'bg-slate-700 text-white border-slate-700 cursor-pointer'
-                                    : 'bg-white text-slate-600 border-slate-300 cursor-pointer hover:border-slate-400'
-                              }`}
-                              title={
-                                !available
-                                  ? k === 'pdf'
-                                    ? 'この予定にはチラシPDFがありません'
-                                    : t.linked_article_id
-                                      ? 'リンク記事の号がまだ公開前なので、記事には飛ばせません（号を公開すると選べます）'
-                                      : 'この予定にはリンク記事がありません'
-                                  : ''
-                              }
-                            >
-                              <input type="radio" name={`link-${t.id}`} className="hidden" disabled={!available} checked={on} onChange={() => available && setLinkKinds((prev) => ({ ...prev, [t.id]: k }))} />
-                              {LINK_KIND_LABEL[k]}
+                            <label key={k} className={`flex min-h-11 flex-wrap items-center gap-2 ${available ? 'cursor-pointer text-slate-800' : 'cursor-not-allowed text-slate-500'}`}>
+                              <input type="radio" name={`image-${t.id}`} className="h-5 w-5" disabled={!available} checked={on} onChange={() => available && changeImageKind(t, k)} />
+                              {IMAGE_KIND_LABEL[k]}
+                              {note && <span className="text-sm text-slate-600">{note}</span>}
                             </label>
                           );
                         })}
                       </div>
-                      <p className="text-xs text-slate-600 mt-1">
-                        {kinds.length === 0
-                          ? 'この予定にはチラシも記事も無いので、「詳しく見る」ボタンは付きません。カードの文字だけで伝わるよう紹介文を書いてください。'
-                          : `カードのボタン・画像のタップ先に使います。グレーはこの予定に無いもの。${kinds.length === 2 ? '指定しなければ チラシPDF → 記事 の順です。' : ''}`}
-                      </p>
-                    </div>
-
-                    {/* カード画像の元（チラシPDF／記事の写真／回覧板の先頭PDF）と切り出し（拡大縮小＋ドラッグで位置決め） */}
-                    <div className="text-sm">
-                      <p className="font-bold text-slate-600 mb-1">カードに載せる画像</p>
-                      {imageKindOptions.length > 0 && (
-                        <div className="flex flex-wrap gap-2 mb-1.5">
-                          {/* 3種類を常に並べ、この予定に無いものはグレーアウト（押せない）。リンク先とは別に選べる */}
-                          {IMAGE_KINDS.map((k) => {
-                            const available = imageKindOptions.includes(k);
-                            const on = currentImageKind === k;
-                            return (
-                              <label
-                                key={k}
-                                className={`flex items-center gap-1 px-2 py-1 rounded-full border ${
-                                  !available
-                                    ? 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed line-through'
-                                    : on
-                                      ? 'bg-slate-700 text-white border-slate-700 cursor-pointer'
-                                      : 'bg-white text-slate-600 border-slate-300 cursor-pointer hover:border-slate-400'
-                                }`}
-                                title={
-                                  !available
-                                    ? k === 'pdf'
-                                      ? 'この予定にはチラシPDFがありません'
-                                      : k === 'photo'
-                                        ? 'この予定のリンク記事には写真がありません'
-                                        : 'この予定の回覧板にはPDFがありません'
-                                    : k === 'newsletter_pdf'
-                                      ? '回覧板の1ページ目を代わりに載せます（この予定の内容と合わないこともあります）'
-                                      : ''
-                                }
-                              >
-                                <input type="radio" name={`image-${t.id}`} className="hidden" disabled={!available} checked={on} onChange={() => available && changeImageKind(t, k)} />
-                                {IMAGE_KIND_LABEL[k]}
-                              </label>
-                            );
-                          })}
-                        </div>
+                    )}
+                    <p className={`${labelClass} mt-4 flex flex-wrap items-center gap-2`}>
+                      切り抜き
+                      {imgSrc && (
+                        <span className="font-normal text-slate-600">
+                          {imgSrc.kind === 'photo' ? '記事の写真' : imgSrc.fallback ? `出典の回覧板の先頭PDFの${page}ページ目・代用` : `チラシPDFの${page}ページ目`}
+                        </span>
                       )}
-                      <p className="font-bold text-slate-600 mb-1">
-                        切り抜き
-                        {imgSrc && (
-                          <span className="ml-2 font-normal text-slate-600">
-                            {imgSrc.kind === 'photo' ? '（記事の写真）' : imgSrc.fallback ? `（出典の回覧板の先頭PDFの${page}ページ目・代用）` : `（チラシPDFの${page}ページ目）`}
-                          </span>
-                        )}
-                      </p>
+                    </p>
+                    <div className="mt-1">
                       {imgSrc?.kind === 'pdf' && (
                         <PdfPagePicker count={pdfPageCount(imgSrc.url)} value={page} onChange={(p) => changePage(t, p)} disabled={flyerStates[t.id] === 'loading'} />
                       )}
                       {flyerStates[t.id] === 'loading' ? (
-                        <p className="text-slate-600 flex items-center gap-1"><Loader2 size={12} className="animate-spin" /> 画像を読み込み中…</p>
+                        <DelayedSpinner label="画像を読み込み中…" />
                       ) : !flyer ? (
                         imgSrc ? (
-                          <div className="text-slate-600 space-y-1">
-                            <p>
-                              画像を読み込めませんでした。{' '}
-                              <button onClick={() => retryFlyer(t.id)} className="text-blue-600 hover:underline font-bold">
-                                もう一度読み込む
-                              </button>
+                          <div className="space-y-1 text-sm text-slate-600">
+                            <p className="flex flex-wrap items-center gap-2">
+                              画像を読み込めませんでした。
+                              <Button variant="text" onClick={() => retryFlyer(t.id)}>
+                                再読み込み
+                              </Button>
                             </p>
-                            {flyerErrors[t.id] && <p className="text-xs text-slate-600 break-all">理由: {flyerErrors[t.id]}</p>}
-                            <p className="text-xs text-slate-600">PCのメモリが足りないときやPDFが大きいときに起きることがあります。それでも駄目なら、画像なしのカードで送れます。</p>
+                            {flyerErrors[t.id] && <p className="break-all">理由: {flyerErrors[t.id]}</p>}
+                            <p>PCのメモリが足りないときやPDFが大きいときに起きます。直らなければ、画像なしのカードで送れます。</p>
                           </div>
                         ) : (
-                          <p className="text-slate-600">この予定にはチラシPDFも記事の写真も無いので、カードは文字だけになります。</p>
+                          <p className="text-sm text-slate-600">チラシPDFも記事の写真も無いので、カードは文字だけになります。</p>
                         )
                       ) : (
                         <div>
                           <CropEditor source={flyer} value={curCrop} onChange={(c) => setCrops((prev) => ({ ...prev, [t.id]: c }))} />
-                          {hasGeminiEventAccess() && (
-                            <button
-                              onClick={() => locateOnPage(t)}
-                              disabled={locating !== null}
-                              className="mt-1.5 mr-2 px-2 py-1 text-xs font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-lg hover:bg-amber-200 disabled:opacity-40"
-                              title="AIが紙面の中からこの予定の記事を探し、切り抜きの位置と大きさをそこに合わせます（提案なので、確かめてから保存）"
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <Button
+                              variant="secondary"
+                              busy={savingCrop === t.id}
+                              busyLabel="保存中…"
+                              onClick={() => {
+                                if (!cropDirty) return said(`crop-${t.id}`, '切り抜きを動かしてから保存してください。');
+                                saveCrop(t);
+                              }}
                             >
-                              {locating === t.id ? '探しています…' : '✨ AIで記事の場所を探す'}
-                            </button>
-                          )}
-                          <button
-                            onClick={() => saveCrop(t)}
-                            disabled={savingCrop === t.id || !cropDirty}
-                            className="mt-1.5 px-2 py-1 text-xs font-bold text-white bg-slate-700 rounded-lg hover:bg-slate-800 disabled:opacity-40"
-                          >
-                            {savingCrop === t.id ? '保存しています…' : imageKindDirty ? '画像の元と切り抜きを保存（次回も同じ）' : '切り抜きを保存（次回も同じ）'}
-                          </button>
+                              {imageKindDirty ? '画像と切り抜きを保存' : '切り抜きを保存'}
+                            </Button>
+                            {hasGeminiEventAccess() && (
+                              <Button
+                                variant="text"
+                                icon={<Sparkles size={16} aria-hidden />}
+                                busy={locating === t.id}
+                                busyLabel="探しています…"
+                                onClick={() => {
+                                  if (locating !== null) return said(`crop-${t.id}`, 'ほかの予定を探しています。終わってから押してください。');
+                                  locateOnPage(t);
+                                }}
+                              >
+                                AIで記事の場所を探す
+                              </Button>
+                            )}
+                            <Said text={saidOf(`crop-${t.id}`)} />
+                          </div>
                         </div>
                       )}
                     </div>
                   </div>
                 </div>
-              );
-            })}
-          </>
-        )}
-      </div>
+              </div>
+            </Panel>
+          );
+        })}
 
       {/* LINE に送る（Flex カルーセル） */}
       {!loading && (
-        <div className="bg-white p-6 rounded-2xl shadow border border-slate-200">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                <MessageCircle size={18} className="text-emerald-600" />
-                LINE に送る（カード形式）
-              </h3>
-              <p className="text-sm text-slate-600 mt-1">
-                ⭐一押し／今週の予定／レポートのカードを横並び（左右にスワイプ）にして、1回の配信（1通）で送ります。配信名「関ヶ谷自治会 今週のお知らせ」は最初のカードの帯に載ります。まず「管理者に送る」で届く見た目を確認してから「全員に配信」してください。
-              </p>
-            </div>
-          </div>
-
+        <Panel title="LINE 配信">
+          <p className="mb-4 text-sm text-slate-600">管理者に送って見た目を確かめてから、全員に配信してください。</p>
           {alreadySentThisWeek && (
-            <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-3">
-              ⚠ この配信日（{md(baseDate)}）はすでに全員配信済みです（{new Date(alreadySentThisWeek.sent_at).toLocaleString('ja-JP')}）。二重配信に注意してください。
-            </p>
+            <Notice tone="warn" className="mb-4">
+              この配信日（{md(baseDate)}）は全員に配信済みです（{new Date(alreadySentThisWeek.sent_at).toLocaleString('ja-JP')}）。二重配信に注意してください。
+            </Notice>
           )}
-
           {pendingThisWeek && (
-            <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-3">
-              ⏰ この配信日（{md(baseDate)}）は {fmtDateTime(pendingThisWeek.send_at)} に全員配信を予約しています。
-            </p>
+            <Notice tone="info" className="mb-4">
+              この配信日（{md(baseDate)}）は {fmtDateTime(pendingThisWeek.send_at)} に全員配信を予約しています。
+            </Notice>
           )}
 
-          <div className="grid gap-4 lg:grid-cols-2 mt-4">
-            <div className="space-y-3">
+          {/* 携帯では 1 列（プレビューのカルーセルは横に長いので、列に min-w-0 を付けて画面をはみ出さないようにする） */}
+          <div className="grid gap-8 md:grid-cols-2">
+            <div className="min-w-0 space-y-6">
               {/* 吹き出し①（テキスト）は 2026-11-08 に廃止。配信名は最初のカードの帯に載る。下書きの保存状態はここにも出す */}
-              <p className="flex items-center gap-1 text-xs text-slate-600">{draftStatus}</p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => send('validate')}
-                  disabled={sending !== null}
-                  className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-slate-700 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 transition disabled:opacity-50"
-                  title="送らずに LINE 側で形式だけチェックします"
-                >
-                  {sending === 'validate' ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />} 形式チェック
-                </button>
+              <p className="flex items-center gap-1 text-sm text-slate-600">{draftStatus}</p>
+
+              <section className="space-y-2">
+                <h3 className="text-base font-bold text-slate-800">確認用に送る</h3>
                 {/* 特定の1人に送る（登録済みの人をプルダウンで選ぶ。全員配信以外は「＜テスト配信＞」付きで届く。2026-11-01 → 2026-11-08 に共有の登録へ） */}
-                <span className="inline-flex items-stretch">
-                  <select
-                    value={recipient ? recipientId : ''}
-                    onChange={(e) => changeRecipient(e.target.value)}
-                    className="text-sm border border-slate-300 rounded-l-lg px-2 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 max-w-[14rem]"
-                    title="この人にだけ送ります。相手は右の「相手を登録」か、マスタのタブで増やせます"
-                  >
+                <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+                  <select aria-label="送る相手" value={recipient ? recipientId : ''} onChange={(e) => changeRecipient(e.target.value)} className={`${selectClass} md:w-auto md:max-w-xs`}>
                     <option value="">{recipients.length === 0 ? '送る相手（未登録）' : '送る相手を選ぶ'}</option>
                     {recipients.map((r) => (
                       <option key={r.id} value={r.id}>
@@ -1648,142 +1627,139 @@ export const WeeklyDigest: React.FC = () => {
                       </option>
                     ))}
                   </select>
-                  <button
-                    onClick={() => send('user')}
-                    disabled={sending !== null || !testUserIdValid}
-                    className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-white bg-emerald-600 rounded-r-lg border border-l-0 border-emerald-600 hover:bg-emerald-700 transition disabled:opacity-50"
-                    title="選んだ人（またはグループ）にだけ送ります（1通消費・＜テスト配信＞付き）"
-                  >
-                    {sending === 'user' ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} この人に送る
-                  </button>
-                </span>
-                <button
-                  onClick={() => send('admins')}
-                  disabled={sending !== null}
-                  className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition disabled:opacity-50"
-                  title="管理者（リッチメニューの「管理者だけに反映」と同じ人）にだけ送ります。人数ぶん通数を使います"
-                >
-                  {sending === 'admins' ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />} 管理者に送る（確認用）
-                </button>
-                {/* 開発向けのテスト送信は管理者の後ろ（2026-11-08。ふだん使うのは「管理者に送る」なので目立たせない） */}
-                <button
-                  onClick={() => send('test')}
-                  disabled={sending !== null}
-                  className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-slate-600 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 transition disabled:opacity-50"
-                  title="開発者（LINE_TEST_USER_ID の人）のLINEにだけ送ります。ふだんの確認は「管理者に送る」を使ってください"
-                >
-                  {sending === 'test' ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} テスト送信（開発者用）
-                </button>
-                <button
-                  onClick={() => send('broadcast')}
-                  disabled={sending !== null}
-                  className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 transition disabled:opacity-50"
-                  title="公式LINEの友だち全員に配信します（確認あり）"
-                >
-                  {sending === 'broadcast' ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />} 全員に配信
-                </button>
-              </div>
-              {/* テストの相手の登録は外へ出した（2026-12-01。使う画面が週次配信だけでなくなったため。TestRecipients.tsx。マスタのタブにも同じ欄がある） */}
-              <TestRecipientsButton onChanged={() => { loadRecipients(); }} />
-              <details className="text-sm text-slate-600">
-                <summary className="cursor-pointer select-none">開発者向け</summary>
-                <div className="mt-2 flex items-center gap-2">
-                  <button
-                    onClick={copyFlexJson}
-                    disabled={sending !== null}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-bold text-slate-700 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 transition disabled:opacity-50"
-                  >
-                    <Copy size={14} /> Flex JSON をコピー
-                  </button>
-                  <span>LINE Developers の Flex Message Simulator に貼ると、本物の見た目を確認できます。</span>
+                  <Button icon={<Send size={16} aria-hidden />} busy={sending === 'user'} busyLabel="送信中…" onClick={() => trySend('user')}>
+                    この人に送る
+                  </Button>
+                  {/* テストの相手の登録は外へ出した（2026-12-01。使う画面が週次配信だけでなくなったため。TestRecipients.tsx。マスタのタブにも同じ欄がある） */}
+                  <TestRecipientsButton className={btnClass('text', 'self-start md:self-auto')} onChanged={() => { loadRecipients(); }} />
                 </div>
-              </details>
-              {/* 予約配信（予約した時点の内容で、指定の日時に全員へ。pg_cron が5分ごとに送る） */}
-              <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 space-y-2">
+                <Said text={saidOf('user')} />
+                {/* 開発向けの送信は管理者の後ろ（2026-11-08。ふだん使うのは「管理者に送る」なので目立たせない） */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-slate-700 flex items-center gap-1">
-                    <Clock size={14} className="text-amber-700" /> 日時を指定して全員に配信
-                  </span>
-                  <input
-                    type="datetime-local"
-                    value={scheduleAt}
-                    onChange={(e) => setScheduleAt(e.target.value)}
-                    step={300}
-                    className="text-sm border border-slate-300 rounded-lg px-2 py-1 bg-white"
-                  />
-                  <button
-                    onClick={schedule}
-                    disabled={scheduling || sending !== null}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-bold text-white bg-amber-600 rounded-lg hover:bg-amber-700 transition disabled:opacity-50"
-                    title="いまの内容（画像も）で予約します。指定の時刻から5分以内に送られます"
-                  >
-                    {scheduling ? <Loader2 size={14} className="animate-spin" /> : <Clock size={14} />} この内容で予約
-                  </button>
+                  <Button icon={<Users size={16} aria-hidden />} busy={sending === 'admins'} busyLabel="送信中…" onClick={() => trySend('admins')}>
+                    管理者に送る
+                  </Button>
+                  <Button variant="text" icon={<Send size={16} aria-hidden />} busy={sending === 'test'} busyLabel="送信中…" onClick={() => trySend('test')}>
+                    開発者に送る
+                  </Button>
+                  <Button variant="text" icon={<ShieldCheck size={16} aria-hidden />} busy={sending === 'validate'} busyLabel="確認中…" onClick={() => trySend('validate')}>
+                    形式を確認
+                  </Button>
                 </div>
+                <p className="text-sm text-slate-600">確認用は「＜テスト配信＞」付きで届きます。「形式を確認」は送らずに LINE の形式だけ確かめます。</p>
+              </section>
+
+              <section className="space-y-2">
+                <h3 className="text-base font-bold text-slate-800">全員に配信</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="primary" icon={<Users size={16} aria-hidden />} busy={sending === 'broadcast'} busyLabel="配信中…" onClick={() => trySend('broadcast')}>
+                    全員に配信
+                  </Button>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Said text={sendNote} />
+                  <Said text={saidOf('send')} />
+                </div>
+              </section>
+
+              {/* 予約配信（予約した時点の内容で、指定の日時に全員へ。pg_cron が5分ごとに送る） */}
+              <section className="space-y-2">
+                <h3 className="flex items-center gap-2 text-base font-bold text-slate-800">
+                  <Clock size={16} aria-hidden /> 予約配信
+                </h3>
+                <p className="text-sm text-slate-600">予約した時点の内容（画像も）で、指定の時刻から5分以内に全員へ送ります。</p>
+                <div className="flex flex-col gap-2 md:flex-row md:items-center">
+                  <input type="datetime-local" aria-label="送る日時" value={scheduleAt} onChange={(e) => setScheduleAt(e.target.value)} step={300} className={`${inputClass} md:w-auto`} />
+                  <Button
+                    icon={<Clock size={16} aria-hidden />}
+                    busy={scheduling}
+                    busyLabel="処理中…"
+                    onClick={() => {
+                      if (sending !== null) return said('schedule', '送信中です。終わってから押してください。');
+                      schedule();
+                    }}
+                  >
+                    予約
+                  </Button>
+                </div>
+                <Said text={saidOf('schedule')} />
                 {/* この配信日の予約だけ（他の週は上部の「配信予定」の表で見る） */}
                 {schedulesThisWeek.length > 0 && (
-                  <ul className="text-xs text-slate-600 space-y-1">
-                    {schedulesThisWeek
-                      .map((s) => {
-                        const st = SCHEDULE_STATUS_LABEL[s.status];
-                        const changed = s.status === 'scheduled' && s.base_date === baseDate && s.content_key !== contentKey;
-                        return (
-                          <li key={s.id} className="flex flex-wrap items-center gap-1.5">
-                            <span className={`px-1.5 py-0.5 rounded font-bold ${st.cls}`}>{st.label}</span>
-                            {s.draft_revision ? <span className="font-bold text-slate-700">#{s.draft_revision}</span> : null}
-                            <span>
-                              {fmtDateTime(s.send_at)} に送信（配信日 {md(s.base_date)}）
-                            </span>
-                            {s.status === 'scheduled' && (
-                              <button onClick={() => cancelSchedule(s)} className="text-slate-600 hover:text-red-600 underline">
-                                取り消す
-                              </button>
-                            )}
-                            {changed && <span className="text-amber-700 font-bold">⚠ 予約後に画面の内容が変わっています（送られるのは予約した時点の内容）</span>}
-                            {s.status === 'failed' && s.error && <span className="text-red-600 break-all">理由: {s.error}</span>}
-                          </li>
-                        );
-                      })}
+                  <ul className="divide-y divide-slate-200 text-sm text-slate-700">
+                    {schedulesThisWeek.map((s) => {
+                      const st = SCHEDULE_STATUS_LABEL[s.status];
+                      const changed = s.status === 'scheduled' && s.base_date === baseDate && s.content_key !== contentKey;
+                      return (
+                        <li key={s.id} className="flex flex-wrap items-center gap-2 py-1">
+                          <Badge tone={st.tone}>{st.label}</Badge>
+                          {s.draft_revision ? <span>#{s.draft_revision}</span> : null}
+                          <span>
+                            {fmtDateTime(s.send_at)} に送信（配信日 {md(s.base_date)}）
+                          </span>
+                          {s.status === 'scheduled' && (
+                            <Button variant="text" onClick={() => cancelSchedule(s)}>
+                              取り消す
+                            </Button>
+                          )}
+                          {changed && <span className="font-bold text-amber-800">予約後に画面の内容が変わっています。送るのは予約した時点の内容です。</span>}
+                          {s.status === 'failed' && s.error && <span className="text-red-700 break-all">理由: {s.error}</span>}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
-              </div>
-              {sendNote && <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 whitespace-pre-wrap">{sendNote}</p>}
+              </section>
+
               {/* 今月の通数（LINE から取得。API で送った分も含む。LINE公式アカウントの管理画面の配信一覧には API 分は出ない） */}
-              {quota && (
-                <p
-                  className={`text-sm font-bold rounded-lg px-3 py-1.5 border ${
-                    quota.limit != null && quota.limit - quota.used < 50 ? 'text-red-700 bg-red-50 border-red-200' : 'text-slate-700 bg-slate-50 border-slate-200'
-                  }`}
-                >
-                  📨 今月の通数:{' '}
-                  {quota.limit != null
-                    ? `残り ${Math.max(0, quota.limit - quota.used)} 通（上限 ${quota.limit} 通のうち ${quota.used} 通使用）`
-                    : `${quota.used} 通使用（上限なし）`}
-                </p>
-              )}
-              <p className="text-xs text-slate-600">
-                テスト送信と全員配信は、送るたびに公式LINEの通数（無料枠は月200通）を使います。全員配信は「友だちの人数」ぶん減ります。テスト送信は1通です。チラシ画像は送信時に自動でアップロードされます。
-              </p>
+              <div className="space-y-1">
+                {quota &&
+                  (quota.limit != null && quota.limit - quota.used < 50 ? (
+                    <Notice tone="error">今月の通数: 残り {Math.max(0, quota.limit - quota.used)} 通（上限 {quota.limit} 通のうち {quota.used} 通使用）</Notice>
+                  ) : (
+                    <p className="text-sm text-slate-700">
+                      今月の通数:{' '}
+                      {quota.limit != null ? `残り ${Math.max(0, quota.limit - quota.used)} 通（上限 ${quota.limit} 通のうち ${quota.used} 通使用）` : `${quota.used} 通使用（上限なし）`}
+                    </p>
+                  ))}
+                <p className="text-sm text-slate-600">送った人数ぶん公式LINEの通数を使います（無料枠は月200通）。</p>
+              </div>
+
+              <details className="text-sm text-slate-600">
+                <summary className="min-h-11 cursor-pointer select-none py-2 font-bold text-slate-700">開発者向け</summary>
+                <div className="mt-2 flex flex-col gap-2 md:flex-row md:items-center">
+                  <Button
+                    icon={<Copy size={16} aria-hidden />}
+                    className="self-start"
+                    onClick={() => {
+                      if (sending !== null) return said('flex', '送信中です。終わってから押してください。');
+                      copyFlexJson();
+                    }}
+                  >
+                    Flex JSON をコピー
+                  </Button>
+                  <Said text={saidOf('flex')} />
+                </div>
+                <p className="mt-2">LINE Developers の Flex Message Simulator に貼ると、本物の見た目を確かめられます。</p>
+              </details>
 
               {history.length > 0 && (
-                <div className="pt-1">
-                  <p className="text-sm font-bold text-slate-600 mb-1">
-                    配信履歴 <span className="font-normal text-xs">（# は下書きの版番号。保存のたびに 1 つ増え、いま開いている版は上の「下書き #」と同じ）</span>
-                  </p>
-                  <ul className="text-xs text-slate-600 space-y-1">
+                <section>
+                  <h3 className="text-base font-bold text-slate-800">配信履歴</h3>
+                  <p className="text-sm text-slate-600"># は下書きの版番号です。</p>
+                  <ul className="mt-2 divide-y divide-slate-200 text-sm text-slate-700">
                     {history.slice(0, 8).map((h) => {
                       return (
-                        <li key={h.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <li key={h.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
                           {/* 版番号＋題名（どの内容を送ったか）。一押しは載せない（2026-11-08 ユーザー指示） */}
-                          <span className="font-bold text-slate-700">
+                          <span className="text-slate-800">
                             #{h.draft_revision ?? '—'} {sentTitle(h.text)}
                           </span>
                           {/* 今までの情報（いつ・誰に・配信日） */}
+                          <span>{new Date(h.sent_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                          <Badge tone={h.mode === 'broadcast' ? 'blue' : 'grey'}>
+                            {h.mode === 'broadcast' ? '全員配信' : h.mode === 'admins' ? '管理者' : h.mode === 'user' ? '指定の1人' : '開発者'}
+                          </Badge>
                           <span>
-                            {new Date(h.sent_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}{' '}
-                            <span className={`px-1.5 py-0.5 rounded font-bold ${h.mode === 'broadcast' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>
-                              {h.mode === 'broadcast' ? '全員配信' : h.mode === 'admins' ? '管理者' : h.mode === 'user' ? '指定の1人' : 'テスト（開発者用）'}
-                            </span>{' '}
                             配信日 {h.base_date}
                             {h.line_status && h.line_status >= 300 ? ` （LINE ${h.line_status}）` : ''}
                           </span>
@@ -1791,26 +1767,27 @@ export const WeeklyDigest: React.FC = () => {
                       );
                     })}
                   </ul>
-                </div>
+                </section>
               )}
             </div>
 
-            <div>
-              <label className="text-sm font-bold text-slate-600 block mb-1">見た目のプレビュー（実際の描画はテスト送信で確認）</label>
+            <div className="min-w-0">
+              <h3 className="mb-2 text-base font-bold text-slate-800">プレビュー</h3>
               <FlexPreview digest={digest} flyerSrcs={flyerSrcs} flyerAspects={flyerAspects} linkKinds={linkKinds} />
             </div>
           </div>
-        </div>
+        </Panel>
       )}
 
-      <div className="bg-white p-5 rounded-2xl shadow border border-slate-200 text-sm text-slate-600 space-y-1">
-        <p className="font-bold text-slate-600">組み立てのルール</p>
-        <p>・⭐一押し: 配信候補（⭐）のうち開催が近いもの1件。紹介文（1〜2文）と、チラシPDF→記事→予定ページの順でいちばん直接的なURLを添えます ／ 📰レポート: 直近14日に公開したもの最大2件</p>
-        <p>・📅今週の予定: 配信日から7日間（日曜配信のときは翌月曜〜日曜）に開催されるもの、最大6件。要予約の催しも開催の週に載ります</p>
-        <p>・申込の締切は、一押しにした予定にだけ出ます（今週が締切なら赤い帯）。締切が未入力の要予約は「開催7日前」を仮締切にして「頃」を付けます</p>
-        <p>・対象者・参加費は ⭐一押し にだけ「（65歳以上・無料）」の形で添えます（📅今週の予定には付けません）</p>
-        <p>・件数の上限を超えた分は載りません。載せたいものは ⭐一押しに選ぶと必ず載ります</p>
-      </div>
+      <Panel title="組み立てのルール">
+        <ul className="list-disc space-y-1 pl-6 text-sm text-slate-700">
+          <li>⭐一押し: 配信候補（⭐）のうち開催が近いもの1件。紹介文（1〜2文）と、チラシPDF→記事→予定ページの順でいちばん直接的なURLを添えます ／ 📰レポート: 直近14日に公開したもの最大2件</li>
+          <li>📅今週の予定: 配信日から7日間（日曜配信のときは翌月曜〜日曜）に開催されるもの、最大6件。要予約の催しも開催の週に載ります</li>
+          <li>申込の締切は、一押しにした予定にだけ出ます（今週が締切なら赤い帯）。締切が未入力の要予約は「開催7日前」を仮締切にして「頃」を付けます</li>
+          <li>対象者・参加費は ⭐一押し にだけ「（65歳以上・無料）」の形で添えます（📅今週の予定には付けません）</li>
+          <li>件数の上限を超えた分は載りません。載せたいものは ⭐一押しに選ぶと必ず載ります</li>
+        </ul>
+      </Panel>
     </div>
   );
 };

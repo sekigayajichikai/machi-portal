@@ -8,7 +8,8 @@ import { CircularCarousel } from '@/components/admin/CircularCarousel';
 import { MastersPanel } from '@/components/admin/MastersPanel';
 import { EventsPanel } from '@/components/admin/EventsPanel';
 import { SurveyPanel } from '@/components/admin/survey/SurveyPanel';
-import { FileText, LogOut, Newspaper, Send, LayoutGrid, Database, Calendar, Trash2, BookOpen, ClipboardList } from 'lucide-react';
+import { FileText, LogOut, Newspaper, Send, LayoutGrid, Database, Calendar, Trash2, BookOpen, ClipboardList, Menu, X } from 'lucide-react';
+import { Badge, btnClass, DelayedSpinner } from '@/components/ui/kit';
 import { TrashDialog } from '@/components/admin/TrashDialog';
 import { HelpDialog } from '@/components/admin/HelpDialog';
 import { appConfirm } from '@/components/ui/feedback';
@@ -20,6 +21,7 @@ function AdminContent() {
   const { isAuthenticated, isLoading, logout, aiReady } = useAuth();
   const [showTrash, setShowTrash] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   // URLの ?mode=reports で直接レポート画面を開ける（ブックマーク用）
   const [mode, setMode] = useState<AdminMode>(() =>
     (['reports', 'weekly', 'notice', 'richmenu', 'events', 'masters', 'survey'].find((m) => m === new URLSearchParams(window.location.search).get('mode')) as AdminMode | undefined) ?? 'circulars'
@@ -42,8 +44,8 @@ function AdminContent() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-100">
-        <div className="text-xl text-gray-600">読み込み中…</div>
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <DelayedSpinner />
       </div>
     );
   }
@@ -52,174 +54,101 @@ function AdminContent() {
     return <PasswordLogin />;
   }
 
-  return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-primary-500 flex items-center justify-center text-white">
-            <FileText size={18} />
-          </div>
-          <span className="text-xl font-bold text-slate-800 tracking-tight">
-            関ヶ谷ポータル 管理
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setShowHelp(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition"
-            title="毎月の回覧板の作り方と、困ったときの対処"
-          >
-            <BookOpen size={16} />
-            使い方
+  /** 左のサイドの一覧（6-1）。毎月の作業の順。マスタは最後 */
+  const NAV: Array<{ key: AdminMode; label: string; icon: React.ReactNode }> = [
+    { key: 'circulars', label: '回覧板', icon: <FileText size={16} aria-hidden /> },
+    { key: 'events', label: '予定', icon: <Calendar size={16} aria-hidden /> },
+    { key: 'weekly', label: '週次配信', icon: <Send size={16} aria-hidden /> },
+    { key: 'notice', label: '回覧板のお知らせ', icon: <Newspaper size={16} aria-hidden /> },
+    { key: 'richmenu', label: 'リッチメニュー', icon: <LayoutGrid size={16} aria-hidden /> },
+    { key: 'reports', label: '関ヶ谷レポート', icon: <Newspaper size={16} aria-hidden /> },
+    { key: 'survey', label: 'アンケート', icon: <ClipboardList size={16} aria-hidden /> },
+    { key: 'masters', label: 'マスタ', icon: <Database size={16} aria-hidden /> },
+  ];
+  const go = (m: AdminMode) => {
+    setMode(m);
+    setMenuOpen(false);
+    window.scrollTo(0, 0);
+  };
+  /** 今いる場所: 薄い青の背景・左の線・太字（6-2）。選んでいないものは slate-700 */
+  const navItem = (active: boolean) =>
+    `flex w-full items-center gap-2 min-h-11 border-l-4 px-4 text-left text-base transition ${
+      active ? 'border-primary-600 bg-primary-50 font-bold text-primary-800' : 'border-transparent text-slate-700 hover:bg-slate-100'
+    }`;
+  const utilItem = 'flex w-full items-center gap-2 min-h-11 px-4 text-left text-base text-slate-700 hover:bg-slate-100';
+
+  const navList = (
+    <nav aria-label="管理画面のメニュー" className="py-2">
+      <ul>
+        {NAV.map((n) => (
+          <li key={n.key}>
+            <button onClick={() => go(n.key)} aria-current={mode === n.key ? 'page' : undefined} className={navItem(mode === n.key)}>
+              {n.icon}
+              <span className="flex-1">{n.label}</span>
+              {/* 担当者から回答が届いた号の数。知らせが届く仕組みは無いので、ここで気づけるようにする */}
+              {n.key === 'circulars' && reviewUpdates.changesRequested > 0 && <Badge tone="yellow">修正依頼 {reviewUpdates.changesRequested}</Badge>}
+              {n.key === 'circulars' && reviewUpdates.approved > 0 && <Badge tone="green">承認済み {reviewUpdates.approved}</Badge>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <ul className="mt-2 border-t border-slate-200 pt-2">
+        <li>
+          <button onClick={() => { setShowHelp(true); setMenuOpen(false); }} className={utilItem}>
+            <BookOpen size={16} aria-hidden /> 使い方
           </button>
-          <button
-            onClick={() => setShowTrash(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition"
-          >
-            <Trash2 size={16} />
-            ゴミ箱
+        </li>
+        <li>
+          <button onClick={() => { setShowTrash(true); setMenuOpen(false); }} className={utilItem}>
+            <Trash2 size={16} aria-hidden /> ゴミ箱
           </button>
+        </li>
+        <li>
           <button
             onClick={async () => {
-              if (await appConfirm({ title: 'ログアウトしますか？', confirmLabel: 'ログアウト' })) {
-                logout();
-              }
+              if (await appConfirm({ title: 'ログアウトしますか？', confirmLabel: 'ログアウト' })) logout();
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition"
+            className={utilItem}
           >
-            <LogOut size={16} />
-            ログアウト
+            <LogOut size={16} aria-hidden /> ログアウト
           </button>
-        </div>
+        </li>
+      </ul>
+    </nav>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <header className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4">
+        <span className="flex items-center gap-2 text-xl font-bold text-slate-800">
+          <FileText size={20} className="text-primary-600" aria-hidden />
+          関ヶ谷ポータル 管理
+        </span>
+        {/* 携帯はヘッダーの「メニュー」で縦に出す（6-1） */}
+        <button onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} className={`${btnClass('secondary')} md:hidden`}>
+          {menuOpen ? <X size={16} aria-hidden /> : <Menu size={16} aria-hidden />}
+          メニュー
+        </button>
       </header>
+      {menuOpen && <div className="border-b border-slate-200 bg-white md:hidden">{navList}</div>}
       {showTrash && <TrashDialog onClose={() => setShowTrash(false)} />}
       {showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
       {!aiReady && (
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-2 text-sm text-amber-800">
-          AI の読み取りと LINE 配信の準備ができていません。いったん「ログアウト」して、もう一度ログインしてください。
-          それでもこの表示が消えないときは、サーバー側のパスワード設定がずれています。管理担当に連絡してください（それ以外の作業はそのまま続けられます）。
+        <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          AI の読み取りと LINE 配信を使えません。ログアウトして、もう一度ログインしてください。直らないときは管理担当に連絡してください。
         </div>
       )}
-      {/* 作成対象の切替: 電子回覧板 / 関ヶ谷レポート / 週次配信 / リッチメニュー / 予定 / マスタ */}
-      <div className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 flex gap-1">
-          <button
-            onClick={() => setMode('circulars')}
-            className={`flex items-center gap-1.5 px-4 py-3 text-sm font-bold border-b-2 transition ${
-              mode === 'circulars'
-                ? 'border-primary-600 text-primary-700'
-                : 'border-transparent text-slate-400 hover:text-slate-600'
-            }`}
-          >
-            <FileText size={16} />
-            回覧板
-            {/* 担当者から回答が届いた号の数。知らせが届く仕組みは無いので、ここで気づけるようにする */}
-            {reviewUpdates.approved > 0 && (
-              <span
-                className="ml-1 px-1.5 py-0.5 rounded-full bg-green-100 text-green-700 text-[11px] font-bold"
-                title={`${reviewUpdates.approved}件が承認済みです。公開できます`}
-              >
-                承認済み {reviewUpdates.approved}
-              </span>
-            )}
-            {reviewUpdates.changesRequested > 0 && (
-              <span
-                className="ml-1 px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-bold"
-                title={`${reviewUpdates.changesRequested}件に修正依頼が届いています`}
-              >
-                修正依頼 {reviewUpdates.changesRequested}
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => setMode('events')}
-            className={`flex items-center gap-1.5 px-4 py-3 text-sm font-bold border-b-2 transition ${
-              mode === 'events'
-                ? 'border-blue-600 text-blue-700'
-                : 'border-transparent text-slate-400 hover:text-slate-600'
-            }`}
-            title="すべての回覧板の予定を一覧・編集"
-          >
-            <Calendar size={16} />
-            予定
-          </button>
-          <button
-            onClick={() => setMode('weekly')}
-            className={`flex items-center gap-1.5 px-4 py-3 text-sm font-bold border-b-2 transition ${
-              mode === 'weekly'
-                ? 'border-emerald-600 text-emerald-700'
-                : 'border-transparent text-slate-400 hover:text-slate-600'
-            }`}
-          >
-            <Send size={16} />
-            週次配信
-          </button>
-          {/* 回覧板のお知らせ: 毎月の公開を LINE で知らせる文＋記事のカルーセルの見本（2026-12-01） */}
-          <button
-            onClick={() => setMode('notice')}
-            className={`flex items-center gap-1.5 px-4 py-3 text-sm font-bold border-b-2 transition ${
-              mode === 'notice'
-                ? 'border-emerald-600 text-emerald-700'
-                : 'border-transparent text-slate-400 hover:text-slate-600'
-            }`}
-          >
-            <Newspaper size={16} />
-            回覧板のお知らせ
-          </button>
-          <button
-            onClick={() => setMode('richmenu')}
-            className={`flex items-center gap-1.5 px-4 py-3 text-sm font-bold border-b-2 transition ${
-              mode === 'richmenu'
-                ? 'border-teal-600 text-teal-700'
-                : 'border-transparent text-slate-400 hover:text-slate-600'
-            }`}
-          >
-            <LayoutGrid size={16} />
-            リッチメニュー
-          </button>
-          <button
-            onClick={() => setMode('reports')}
-            className={`flex items-center gap-1.5 px-4 py-3 text-sm font-bold border-b-2 transition ${
-              mode === 'reports'
-                ? 'border-[#c0392b] text-[#a93226]'
-                : 'border-transparent text-slate-400 hover:text-slate-600'
-            }`}
-          >
-            <Newspaper size={16} />
-            関ヶ谷レポート
-          </button>
-          <button
-            onClick={() => setMode('survey')}
-            className={`flex items-center gap-1.5 px-4 py-3 text-sm font-bold border-b-2 transition ${
-              mode === 'survey'
-                ? 'border-violet-600 text-violet-700'
-                : 'border-transparent text-slate-400 hover:text-slate-600'
-            }`}
-            title="紙のアンケート回答用紙を AI で読み取って集計（2026-11 試作）"
-          >
-            <ClipboardList size={16} />
-            アンケート
-          </button>
-          <button
-            onClick={() => setMode('masters')}
-            className={`flex items-center gap-1.5 px-4 py-3 text-sm font-bold border-b-2 transition ml-auto ${
-              mode === 'masters'
-                ? 'border-slate-600 text-slate-800'
-                : 'border-transparent text-slate-400 hover:text-slate-600'
-            }`}
-            title="会場・団体の名前の一覧"
-          >
-            <Database size={16} />
-            マスタ
-          </button>
-        </div>
-      </div>
 
-      <main className="p-4 md:p-8">
-        <div className="max-w-7xl mx-auto">
-          {mode === 'circulars' ? <CircularBoard /> : mode === 'reports' ? <ReportBoard /> : mode === 'weekly' ? <WeeklyDigest /> : mode === 'notice' ? <CircularCarousel /> :mode === 'richmenu' ? <RichMenuManager /> : mode === 'events' ? <EventsPanel /> : mode === 'survey' ? <SurveyPanel /> : <MastersPanel />}
-        </div>
-      </main>
+      <div className="md:flex">
+        <aside className="hidden w-[232px] shrink-0 border-r border-slate-200 bg-white md:block md:min-h-[calc(100vh-3.5rem)]">
+          <div className="sticky top-0">{navList}</div>
+        </aside>
+        <main className="min-w-0 flex-1 p-4 md:p-8">
+          <div className="mx-auto max-w-6xl">
+            {mode === 'circulars' ? <CircularBoard /> : mode === 'reports' ? <ReportBoard /> : mode === 'weekly' ? <WeeklyDigest /> : mode === 'notice' ? <CircularCarousel /> : mode === 'richmenu' ? <RichMenuManager /> : mode === 'events' ? <EventsPanel /> : mode === 'survey' ? <SurveyPanel /> : <MastersPanel />}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

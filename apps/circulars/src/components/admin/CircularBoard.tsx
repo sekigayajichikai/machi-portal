@@ -20,8 +20,9 @@ import {
 import { extractArticlesFromPDF, extractBriefArticleFromPDF, convertPDFToBase64, extractPDFMetadata } from '@cc-saas/shared/services/ai/aiService';
 import { uploadPDF, uploadImage } from '@cc-saas/shared/services/data/storageService';
 import { MOCK_CIRCULARS, MOCK_CATEGORIES, MOCK_ARTICLES } from '@cc-saas/shared/constants';
-import { Sparkles, Loader2, Calendar, FileText, Upload, Trash2, Save, Check, ChevronRight, Edit3, ArrowLeft, X } from 'lucide-react';
-import { showToast, showError, appConfirm, ProcessingIndicator } from '@/components/ui/feedback';
+import { Sparkles, Loader2, FileText, Upload, Trash2, ArrowLeft, X, Plus } from 'lucide-react';
+import { showError, appConfirm, ProcessingIndicator } from '@/components/ui/feedback';
+import { Button, btnClass, Panel, PageTitle, Field, Said, useSaid, Notice, areaClass, selectClass, inputClass } from '@/components/ui/kit';
 import { isPdfFile, isImageFile, imagesToPdfFile } from '@/lib/imageToPdf';
 import { PDFJS_DOC_OPTIONS } from '@/lib/pdfConfig';
 import { MonthlyGuide } from './MonthlyGuide';
@@ -135,6 +136,11 @@ export const CircularBoard: React.FC = () => {
   // バルクインポート
   const [isBulkImporting, setIsBulkImporting] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({ current: 0, total: 0 });
+
+  /** 押したボタンの横に出す知らせ（ルール 5-5。勝手に消える知らせは使わない） */
+  const { said, saidOf } = useSaid();
+  /** 画面が切り替わったあとの結果（一覧に戻ったあとの取り込み結果など）。自分で閉じるまで出しておく */
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
   // 年と月の選択肢を生成
   const currentYear = new Date().getFullYear();
@@ -250,11 +256,12 @@ export const CircularBoard: React.FC = () => {
     const files = Array.from(event.target.files ?? []);
     event.target.value = ''; // 同じファイルをもう一度選べるように
     if (files.length === 0) return;
+    said('pdfSelect', null);
     const pdfs = files.filter(isPdfFile);
     const images = files.filter(isImageFile);
     if (pdfs.length > 0) {
       setSelectedPDF(pdfs[0]);
-      if (files.length > 1) showToast('PDF は1つずつ登録します。最初の PDF を使います', 'error');
+      if (files.length > 1) said('pdfSelect', 'PDF は1つずつ登録します。最初の PDF を使います。');
       return;
     }
     if (images.length === 0) {
@@ -264,7 +271,7 @@ export const CircularBoard: React.FC = () => {
     try {
       const pdf = await imagesToPdfFile(images);
       setSelectedPDF(pdf);
-      showToast(images.length > 1 ? `写真 ${images.length} 枚を ${images.length} ページの PDF にしました` : '写真を PDF にしました');
+      said('pdfSelect', images.length > 1 ? `✓ 写真 ${images.length} 枚を ${images.length} ページの PDF にしました` : '✓ 写真を PDF にしました');
     } catch (e) {
       console.error('写真の PDF 変換エラー:', e);
       showError('写真を PDF にできませんでした。別の写真で試すか、スマホの「書類をスキャン」で PDF にしてください。');
@@ -325,7 +332,7 @@ export const CircularBoard: React.FC = () => {
         setNewsletterTitle('');
       }
 
-      showToast(`「${title}」を作成しました。続けてPDFを追加してください。`);
+      // 作成した号の「PDFを追加」の画面に切り替わるので、知らせは出さない（ルール 1-5）
     } catch (error: any) {
       console.error('❌ Newsletter作成エラー:', error);
       showError('回覧板を作成できませんでした。時間をおいてもう一度お試しください。');
@@ -457,7 +464,7 @@ export const CircularBoard: React.FC = () => {
         console.log('✅ Newsletter PDF URL 追加完了');
       } catch (pdfUrlError) {
         console.warn('⚠️ PDF URL追加をスキップ:', pdfUrlError);
-        showToast('PDFを回覧板に添付できませんでした（記事の読み取りは続けます）。あとで「PDFを追加」からやり直してください。', 'error');
+        said('extract', 'PDFを回覧板に添付できませんでした（記事の読み取りは続けます）。あとで「PDFを追加」からやり直してください。');
       }
       if (isCancelled()) {
         if (attachedPdfUrl) await removePdfUrlFromNewsletter(currentNewsletter.id, attachedPdfUrl).catch(() => {});
@@ -553,13 +560,12 @@ export const CircularBoard: React.FC = () => {
         setSelectedPDF(null);
         setPendingPDFBase64(null);
 
-        // モードに応じたメッセージ
-        const modeLabel = extractionMode === 'detailed' ? '自治会のお知らせ' : '地域のお知らせ';
+        // モードに応じたメッセージ（押したボタンの横に出す。ルール 5-5）
         const message = extractionMode === 'detailed'
-          ? `【${modeLabel}】\n${title}から${newArticles.length}件の記事を追加しました`
-          : `【${modeLabel}】\n「${title}」を追加しました`;
+          ? `✓ ${title}から${newArticles.length}件の記事を追加しました`
+          : `✓ 「${title}」を追加しました`;
 
-        showToast(message);
+        said('extract', message);
       }
     } catch (error: any) {
       if (isCancelled()) return;
@@ -588,7 +594,7 @@ export const CircularBoard: React.FC = () => {
    */
   const handleSaveArticles = (articles: Article[]) => {
     console.log('記事を保存:', articles);
-    showToast(`${articles.length}件の記事を保存しました`);
+    said('articles', `✓ ${articles.length}件の記事を保存しました`);
     // 将来的にSupabaseに保存
   };
 
@@ -670,10 +676,12 @@ export const CircularBoard: React.FC = () => {
     }
 
     setIsBulkImporting(false);
-    showToast(
-      `${successCount}/${pdfFiles.length}件のPDFを登録しました`,
-      successCount === pdfFiles.length ? 'success' : 'error'
-    );
+    const bulkMessage = successCount === pdfFiles.length
+      ? `✓ ${successCount}/${pdfFiles.length}件のPDFを登録しました`
+      : `${successCount}/${pdfFiles.length}件のPDFを登録しました。登録できなかった分は、もう一度選んでください。`;
+    // 編集中は一覧に戻るので画面の上に、それ以外は押したボタンの横に出す（ルール 5-5）
+    if (isEditMode) setNotice({ tone: successCount === pdfFiles.length ? 'ok' : 'error', text: bulkMessage });
+    else said('bulk', bulkMessage);
 
     // 一覧に戻る
     if (isEditMode) {
@@ -739,7 +747,7 @@ export const CircularBoard: React.FC = () => {
       // PDFリストをリセット（新規追加のみ）
       setUploadedPDFs([]);
 
-      showToast(`「${newsletter.title}」を編集モードで開きました。追加のPDFをアップロードできます。`);
+      // 「PDFを追加」の画面に切り替わるので、知らせは出さない（ルール 1-5）
     } catch (error: any) {
       console.error('❌ 編集モード開始エラー:', error);
       showError('編集モードを開始できませんでした。時間をおいてもう一度お試しください。');
@@ -756,7 +764,7 @@ export const CircularBoard: React.FC = () => {
     const ok = await appConfirm({
       title: `「${pdf.title}」を削除しますか？`,
       message: `このPDFと、そこから作った記事${pdf.articleIds.length}件を回覧板から削除します。`,
-      confirmLabel: '削除する',
+      confirmLabel: '削除',
       danger: true,
     });
     if (!ok) {
@@ -774,7 +782,7 @@ export const CircularBoard: React.FC = () => {
         await removePdfUrlFromNewsletter(currentNewsletter.id, pdf.pdfUrl);
       }
       setUploadedPDFs(prev => prev.filter(p => p.pdfId !== pdfId));
-      showToast(`「${pdf.title}」とその記事を削除しました`);
+      said('pdfs', `✓ 「${pdf.title}」とその記事を削除しました`);
     } catch (error) {
       console.error('❌ PDF削除エラー:', error);
       setUploadedPDFs(prev =>
@@ -831,10 +839,11 @@ export const CircularBoard: React.FC = () => {
         removedIds.push(article.id);
       }
 
-      showToast(
+      said(
+        'extract',
         removedIds.length > 0
-          ? `記事を${saved.length}件追加し、重なっていた古い記事を${removedIds.length}件削除しました`
-          : `記事を${saved.length}件追加しました`
+          ? `✓ 記事を${saved.length}件追加し、重なっていた古い記事を${removedIds.length}件削除しました`
+          : `✓ 記事を${saved.length}件追加しました`
       );
     } catch (error) {
       console.error('❌ 記事保存エラー:', error);
@@ -898,7 +907,7 @@ export const CircularBoard: React.FC = () => {
         return filtered;
       });
 
-      showToast('記事を削除しました');
+      said('articles', '✓ 記事を削除しました');
       console.log('✅ handleArticleDelete完了');
     } catch (error: any) {
       console.error('❌ 記事削除エラー:', error);
@@ -907,41 +916,53 @@ export const CircularBoard: React.FC = () => {
     }
   };
 
+  /** 編集中の号から一覧に戻る（読み取り中なら確かめてから。戻った先で同じ号を開く） */
+  const handleBackFromEdit = async () => {
+    if (isProcessingPDF) {
+      const ok = await appConfirm({
+        title: 'PDFの読み取り中です。中止して一覧に戻りますか？',
+        message: '読み取り中のPDFの記事は追加されません。すでに追加済みの記事は保存されています。',
+        confirmLabel: '中止して戻る',
+      });
+      if (!ok) return;
+    }
+    setReturnToNewsletterId(editingNewsletterId);
+    setActiveTab('saved');
+    await handleResetNewsletter();
+  };
+
+  /** 画面の題の右の操作。一覧では「追加」、作成・編集の画面では「一覧に戻る」（ルール 6-1: 別の仕事はタブにしない） */
+  const titleActions =
+    activeTab === 'saved' ? (
+      <Button icon={<Plus size={16} aria-hidden />} onClick={() => { setNotice(null); setActiveTab('pdf'); }}>
+        追加
+      </Button>
+    ) : (
+      <Button
+        variant="text"
+        icon={<ArrowLeft size={16} aria-hidden />}
+        onClick={isEditMode && editingNewsletterId ? handleBackFromEdit : () => setActiveTab('saved')}
+      >
+        一覧に戻る
+      </Button>
+    );
+
   return (
     <div className="space-y-6">
-      {/* ヘッダー */}
-      <div className="flex justify-between items-center">
-        <h2 className="text-xl font-bold text-slate-700">回覧板</h2>
-      </div>
+      {/* 画面の題（パネルに入れない。ルール 3-5） */}
+      <PageTitle
+        actions={titleActions}
+        sub={isEditMode && editingNewsletterId && activeTab === 'pdf' ? `${currentNewsletter?.title || '回覧板'}・編集中` : undefined}
+      >
+        回覧板
+      </PageTitle>
 
-      {/* ブレッドクラムナビゲーション */}
-      {isEditMode && editingNewsletterId && activeTab === 'pdf' && (
-        <div className="flex items-center gap-2 text-sm text-slate-600 mb-3">
-          <button
-            onClick={async () => {
-              if (isProcessingPDF) {
-                const ok = await appConfirm({
-                  title: 'PDFの読み取り中です。中止して一覧に戻りますか？',
-                  message: '読み取り中のPDFの記事は追加されません。すでに追加済みの記事は保存されています。',
-                  confirmLabel: '中止して戻る',
-                });
-                if (!ok) return;
-              }
-              setReturnToNewsletterId(editingNewsletterId);
-              setActiveTab('saved');
-              await handleResetNewsletter();
-            }}
-            className="flex items-center gap-1 hover:text-primary-600 transition-colors"
-          >
-            <ArrowLeft size={14} />
-            保存済み一覧
-          </button>
-          <ChevronRight size={16} className="text-slate-400" />
-          <div className="flex items-center gap-2 text-primary-600 font-medium">
-            <Edit3 size={16} />
-            <span>{currentNewsletter?.title || '回覧板'}を編集中</span>
-          </div>
-        </div>
+      {/* 画面が切り替わったあとの結果（取り込みの結果など）。自分で閉じるまで出しておく */}
+      {notice && (
+        <Notice tone={notice.tone} className="flex flex-wrap items-center justify-between gap-2">
+          <span>{notice.text}</span>
+          <Button variant="text" onClick={() => setNotice(null)}>閉じる</Button>
+        </Notice>
       )}
 
       {/* 今月の流れガイド。常に表示し、編集中はその号を対象にする（編集中に進捗チェックリストを見られる） */}
@@ -958,303 +979,191 @@ export const CircularBoard: React.FC = () => {
         }}
       />
 
-      {/* タブ切り替え */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-1 inline-flex gap-1">
-        <button
-          onClick={() => setActiveTab('saved')}
-          className={`px-6 py-2 rounded-lg font-medium transition-all ${
-            activeTab === 'saved'
-              ? 'bg-primary-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-50'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <Save size={18} />
-            <span>保存済み一覧</span>
-          </div>
-        </button>
-        <button
-          onClick={() => setActiveTab('pdf')}
-          className={`px-6 py-2 rounded-lg font-medium transition-all ${
-            activeTab === 'pdf'
-              ? isEditMode && activeTab === 'pdf'
-                ? 'bg-primary-600 text-white shadow-sm'
-                : 'bg-primary-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-50'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {isEditMode && activeTab === 'pdf' ? <Edit3 size={18} /> : <FileText size={18} />}
-            <span>{isEditMode && activeTab === 'pdf' ? 'PDF 編集中' : '新規作成'}</span>
-          </div>
-        </button>
-      </div>
-
-      {/* PDF広報誌セクション */}
+      {/* 回覧板の追加・PDFの追加 */}
       {activeTab === 'pdf' && (
         <div className="space-y-6">
           {/* Newsletter未作成時: 作成フォーム */}
           {!currentNewsletter && (
-            <div className="bg-white p-6 rounded-2xl shadow border border-primary-100">
-              <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
-                <FileText size={20} className="text-primary-600" />
-                新しい回覧板を作成
-              </h3>
-
+            <Panel title="新しい回覧板">
               <div className="space-y-6">
                 {/* 月号形式セクション */}
-                <div className="space-y-3">
-                  <h4 className="font-medium text-slate-700 flex items-center gap-2">
-                    <Calendar size={16} className="text-primary-600" />
-                    月号形式
-                  </h4>
+                <div className="space-y-4">
+                  <h3 className="text-base font-bold text-slate-800">月号形式</h3>
 
-                  <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-2">
-                      年月を選択
-                    </label>
-                    <div className="flex gap-3">
-                      <div className="flex-1">
-                        <select
-                          value={selectedYear}
-                          onChange={(e) => setSelectedYear(Number(e.target.value))}
-                          className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                        >
-                          {yearOptions.map(year => (
-                            <option key={year} value={year}>{year}年</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="flex-1">
-                        <select
-                          value={selectedMonth}
-                          onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                          className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                        >
-                          {monthOptions.map(month => (
-                            <option key={month} value={month}>{month}月</option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
+                  <div className="flex gap-2">
+                    <Field label="年" className="flex-1">
+                      <select
+                        value={selectedYear}
+                        onChange={(e) => setSelectedYear(Number(e.target.value))}
+                        className={selectClass}
+                      >
+                        {yearOptions.map(year => (
+                          <option key={year} value={year}>{year}年</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="月" className="flex-1">
+                      <select
+                        value={selectedMonth}
+                        onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                        className={selectClass}
+                      >
+                        {monthOptions.map(month => (
+                          <option key={month} value={month}>{month}月</option>
+                        ))}
+                      </select>
+                    </Field>
                   </div>
 
-                  {/* プレビュー */}
-                  <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg">
-                    <p className="text-sm text-blue-700">
-                      タイトル: <span className="font-bold">{generateMonthlyTitle()}</span>
-                    </p>
-                  </div>
-
-                  <button
+                  <Button
+                    variant="primary"
+                    className="w-full"
                     onClick={handleCreateMonthlyNewsletter}
-                    disabled={isCreating}
-                    className="w-full px-6 py-3 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-bold disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
+                    busy={isCreating}
+                    busyLabel="追加中…"
                   >
-                    {isCreating && <Loader2 size={18} className="animate-spin" />}
-                    {generateMonthlyTitle()}を作る
-                  </button>
+                    {generateMonthlyTitle()}を追加
+                  </Button>
                 </div>
 
-                {/* 区切り線 */}
-                <div className="relative">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-slate-200"></div>
-                  </div>
-                  <div className="relative flex justify-center text-sm">
-                    <span className="px-3 bg-white text-slate-500">または</span>
-                  </div>
-                </div>
+                {/* 自由な名前で作る */}
+                <div className="space-y-4 border-t border-slate-200 pt-6">
+                  <h3 className="text-base font-bold text-slate-800">表示するタイトル</h3>
 
-                {/* カスタムタイトルセクション */}
-                <div className="space-y-3">
-                  <h4 className="font-medium text-slate-700 flex items-center gap-2">
-                    <FileText size={16} className="text-primary-600" />
-                    表示するタイトル
-                  </h4>
-
-                  <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-2">
-                      タイトル（自由入力）
-                    </label>
+                  <Field label="タイトル" hint="例: 特別号、臨時号、新年号" htmlFor="newsletter-custom-title">
                     <input
+                      id="newsletter-custom-title"
                       type="text"
                       value={newsletterTitle}
-                      onChange={(e) => setNewsletterTitle(e.target.value)}
-                      className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                      placeholder="例: 特別号、臨時号、新年号など"
+                      onChange={(e) => { setNewsletterTitle(e.target.value); said('custom', null); }}
+                      className={inputClass}
                     />
-                  </div>
+                  </Field>
 
-                  <button
-                    onClick={handleCreateCustomNewsletter}
-                    disabled={!newsletterTitle || isCreating}
-                    className="w-full px-6 py-3 bg-white border border-primary-600 text-primary-700 rounded-lg hover:bg-primary-50 font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                  >
-                    この名前で作る
-                  </button>
+                  <div className="flex flex-col gap-2">
+                    <Button
+                      className="w-full"
+                      busy={isCreating}
+                      onClick={() => {
+                        // 名前が空なら押したところで伝える（ボタンは無効にしない。ルール 4-4）
+                        if (!newsletterTitle.trim()) {
+                          said('custom', 'タイトルを入力してください。');
+                          return;
+                        }
+                        handleCreateCustomNewsletter();
+                      }}
+                    >
+                      この名前で追加
+                    </Button>
+                    <Said text={saidOf('custom')} />
+                  </div>
                 </div>
               </div>
-            </div>
+            </Panel>
           )}
 
           {/* Newsletter作成後: PDF追加セクション */}
           {currentNewsletter && (
             <div className="space-y-6">
-              {/* Newsletter情報バナー（新規作成時のみ表示） */}
-              {!isEditMode && (
-              <div className="p-4 rounded-xl border bg-primary-50 border-primary-200">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="font-bold text-primary-900">
-                      作成中: {currentNewsletter.title}
-                    </h3>
-                    <p className="text-sm mt-1 text-primary-700">
-                      合計 {accumulatedArticles.length} 件の記事
-                      {uploadedPDFs.length > 0 && ` / ${uploadedPDFs.length} 個のPDF`}
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleResetNewsletter}
-                    className="text-sm underline text-primary-600 hover:text-primary-800 whitespace-nowrap"
-                    title="この画面を閉じます。追加した記事は保存済みなので消えません"
-                  >
-                    閉じる（記事は保存済み）
-                  </button>
-                </div>
-              </div>
-              )}
-
-              {/* 登録済みPDF一覧 */}
-              {uploadedPDFs.length > 0 && (
-                <div className="bg-white p-4 rounded-xl border border-slate-200">
-                  <h4 className="font-bold text-slate-800 mb-3">登録済みPDF ({uploadedPDFs.length}件)</h4>
-                  <div className="space-y-2">
-                    {uploadedPDFs.map((pdf) => (
-                      <div
-                        key={pdf.pdfId}
-                        className="flex items-center justify-between p-3 bg-slate-50 rounded-lg"
-                      >
-                        <div className="flex items-center gap-3">
-                          <FileText size={18} className="text-primary-600" />
-                          <div>
-                            <p className="font-medium text-slate-700">
-                              {pdf.title}
-                              {pdf.issueNumber && (
-                                <span className="text-slate-500 ml-2 text-sm">{pdf.issueNumber}</span>
-                              )}
-                            </p>
-                            <p className="text-xs text-slate-500">
-                              {pdf.articleCount}件の記事 • {pdf.file.name}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-xs text-slate-400">
-                            {new Date(pdf.uploadedAt).toLocaleTimeString('ja-JP')}
-                          </span>
-                          <button
-                            onClick={() => handleDeletePDF(pdf.pdfId)}
-                            className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded-lg transition-colors"
-                            title="削除"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {/* PDFアップロードセクション */}
-              <div className="bg-white p-6 rounded-2xl shadow border border-slate-200 relative">
-                <h4 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
-                  <Upload size={20} className="text-primary-600" />
-                  PDFを追加
-                </h4>
-                {isEditMode && (
-                  <button
-                    onClick={() => {
-                      setReturnToNewsletterId(editingNewsletterId);
-                      cancelInFlight();
-                      setSelectedPDF(null);
-                      setIsEditMode(false);
-                      setEditingNewsletterId(null);
-                      setCurrentNewsletter(null);
-                      setAccumulatedArticles([]);
-                      setUploadedPDFs([]);
-                      setActiveTab('saved');
-                    }}
-                    className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition"
-                    title="閉じる"
-                  >
-                    <X size={20} />
-                  </button>
+              <Panel
+                title={isEditMode ? 'PDFを追加' : currentNewsletter.title}
+                actions={
+                  isEditMode ? (
+                    <Button
+                      variant="text"
+                      className="w-11 px-0"
+                      aria-label="閉じる"
+                      onClick={() => {
+                        setReturnToNewsletterId(editingNewsletterId);
+                        cancelInFlight();
+                        setSelectedPDF(null);
+                        setIsEditMode(false);
+                        setEditingNewsletterId(null);
+                        setCurrentNewsletter(null);
+                        setAccumulatedArticles([]);
+                        setUploadedPDFs([]);
+                        setActiveTab('saved');
+                      }}
+                    >
+                      <X size={20} aria-hidden />
+                    </Button>
+                  ) : (
+                    <Button variant="text" onClick={handleResetNewsletter}>
+                      閉じる
+                    </Button>
+                  )
+                }
+              >
+                {/* 作成中の号の情報（新規作成時のみ表示） */}
+                {!isEditMode && (
+                  <p className="mb-4 text-sm text-slate-600">
+                    記事 {accumulatedArticles.length} 件
+                    {uploadedPDFs.length > 0 && `・PDF ${uploadedPDFs.length} 件`}
+                    。追加した記事はその時点で保存されるので、閉じても消えません。
+                  </p>
                 )}
 
-                <div className="space-y-4">
-                  {/* 抽出モード選択 */}
-                  <div className="space-y-3">
-                    <p className="text-sm font-medium text-slate-700 mb-3">このPDFはどちらですか？</p>
+                <div className="space-y-6">
+                  {/* 抽出モード選択（選択肢が 2 つなのでラジオで全部見せる。ルール 4-7） */}
+                  <fieldset className="space-y-2">
+                    <legend className="mb-2 text-base font-bold text-slate-800">PDFの種類</legend>
 
-                    {/* カード1: 自治会のお知らせ */}
-                    <div
-                      onClick={() => setExtractionMode('detailed')}
-                      className={`
-                        p-4 rounded-lg border-2 cursor-pointer transition-all
-                        ${extractionMode === 'detailed'
-                          ? 'border-primary-500 bg-primary-50'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
-                        }
-                      `}
+                    {/* 選択肢1: 自治会のお知らせ */}
+                    <label
+                      className={`flex cursor-pointer items-start gap-2 rounded-md border p-4 ${
+                        extractionMode === 'detailed'
+                          ? 'border-primary-600 bg-primary-50'
+                          : 'border-transparent bg-slate-100 hover:bg-slate-200'
+                      }`}
                     >
-                      <div className="flex items-start gap-3">
-                        {extractionMode === 'detailed' && (
-                          <Check size={20} className="text-primary-600 mt-0.5 flex-shrink-0" />
-                        )}
-                        <div className="flex-1">
-                          <p className="text-base font-semibold text-slate-800">自治会のお知らせ</p>
-                          <p className="text-sm font-medium text-primary-700 mt-1">「関ヶ谷だより」「会報ふれあい」はこちら</p>
-                          <p className="text-sm text-slate-600 mt-1">AIが記事ごとに読み取り、要約つきの記事にします</p>
-                          <p className="text-xs text-slate-500 mt-1">読み取りに1〜3分ほどかかります</p>
-                        </div>
-                      </div>
-                    </div>
+                      <input
+                        type="radio"
+                        name="extraction-mode"
+                        className="mt-1 h-4 w-4 shrink-0 accent-primary-600"
+                        checked={extractionMode === 'detailed'}
+                        onChange={() => setExtractionMode('detailed')}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className={`block text-base text-slate-800 ${extractionMode === 'detailed' ? 'font-bold' : ''}`}>自治会のお知らせ</span>
+                        <span className="mt-1 block text-sm text-slate-600">「関ヶ谷だより」「会報ふれあい」など。AIが記事ごとに読み取り、要約つきの記事にします。</span>
+                        <span className="mt-1 block text-sm text-slate-600">読み取りに1〜3分ほどかかります。</span>
+                      </span>
+                    </label>
 
-                    {/* カード2: 地域の知らせ */}
-                    <div
-                      onClick={() => setExtractionMode('brief')}
-                      className={`
-                        p-4 rounded-lg border-2 cursor-pointer transition-all
-                        ${extractionMode === 'brief'
-                          ? 'border-primary-500 bg-primary-50'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
-                        }
-                      `}
+                    {/* 選択肢2: 地域の知らせ */}
+                    <label
+                      className={`flex cursor-pointer items-start gap-2 rounded-md border p-4 ${
+                        extractionMode === 'brief'
+                          ? 'border-primary-600 bg-primary-50'
+                          : 'border-transparent bg-slate-100 hover:bg-slate-200'
+                      }`}
                     >
-                      <div className="flex items-start gap-3">
-                        {extractionMode === 'brief' && (
-                          <Check size={20} className="text-primary-600 mt-0.5 flex-shrink-0" />
-                        )}
-                        <div className="flex-1">
-                          <p className="text-base font-semibold text-slate-800">地域のお知らせ</p>
-                          <p className="text-sm text-slate-600 mt-1">チラシ・ポスター（学校だより・地域の催しなど）。PDFのまま載せ、題名と発行元だけAIが読み取ります</p>
-                          <p className="text-xs text-slate-500 mt-1">1件あたり数秒で終わります</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                      <input
+                        type="radio"
+                        name="extraction-mode"
+                        className="mt-1 h-4 w-4 shrink-0 accent-primary-600"
+                        checked={extractionMode === 'brief'}
+                        onChange={() => setExtractionMode('brief')}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className={`block text-base text-slate-800 ${extractionMode === 'brief' ? 'font-bold' : ''}`}>地域のお知らせ</span>
+                        <span className="mt-1 block text-sm text-slate-600">チラシ・ポスター（学校だより・地域の催しなど）。PDFのまま載せ、題名と発行元だけAIが読み取ります。</span>
+                        <span className="mt-1 block text-sm text-slate-600">1件あたり数秒で終わります。</span>
+                      </span>
+                    </label>
+                  </fieldset>
 
                   {/* PDFインポート（地域のお知らせモード時） */}
                   {extractionMode === 'brief' && (
-                    <div className="border-2 border-dashed border-green-400 rounded-lg p-6 text-center bg-green-50">
+                    <div className={`${areaClass} space-y-2`}>
                       <input
                         type="file"
                         accept="application/pdf,image/jpeg,image/png,image/webp"
                         multiple
                         onChange={(e) => {
                           if (e.target.files && e.target.files.length > 0) {
+                            said('bulk', null);
                             handleBulkImport(e.target.files);
                             e.target.value = '';
                           }
@@ -1263,34 +1172,28 @@ export const CircularBoard: React.FC = () => {
                         id="pdf-bulk"
                         disabled={isBulkImporting || !currentNewsletter}
                       />
-                      <label
-                        htmlFor="pdf-bulk"
-                        className="cursor-pointer inline-flex flex-col items-center gap-2"
-                      >
+                      <p className="text-sm text-slate-600">1件でも複数でもまとめて登録できます。写真（JPG・PNG）は1枚ずつ PDF にして登録します。</p>
+                      <div className="flex flex-col gap-2 md:flex-row md:items-center">
                         {isBulkImporting ? (
-                          <>
-                            <Loader2 size={32} className="text-green-600 animate-spin" />
-                            <span className="text-sm font-medium text-green-700">
-                              {bulkProgress.current}/{bulkProgress.total}件 取り込み中…
-                            </span>
-                          </>
+                          <span className={btnClass('primary', 'cursor-wait')} role="status">
+                            <Loader2 size={16} className="animate-spin" aria-hidden />
+                            {bulkProgress.current}/{bulkProgress.total}件 取り込み中…
+                          </span>
                         ) : (
-                          <>
-                            <Upload size={32} className="text-green-500" />
-                            <span className="text-sm font-medium text-green-700">
-                              クリックしてPDFか写真を選択
-                            </span>
-                            <span className="text-xs text-green-500">1件でも複数でもまとめて登録できます。写真（JPG・PNG）は1枚ずつ PDF にして登録します</span>
-                          </>
+                          <label htmlFor="pdf-bulk" className={btnClass('primary', 'cursor-pointer')}>
+                            <Upload size={16} aria-hidden />
+                            PDFか写真を追加
+                          </label>
                         )}
-                      </label>
+                        <Said text={saidOf('bulk')} />
+                      </div>
                     </div>
                   )}
 
                   {/* PDF選択（自治会のお知らせモード時のみ） */}
                   {extractionMode !== 'brief' && (
                   <>
-                  <div className="border-2 border-dashed border-slate-300 rounded-lg p-6 text-center hover:border-primary-400 transition-colors">
+                  <div className={`${areaClass} space-y-2`}>
                     <input
                       type="file"
                       accept="application/pdf,image/jpeg,image/png,image/webp"
@@ -1299,110 +1202,140 @@ export const CircularBoard: React.FC = () => {
                       className="hidden"
                       id="pdf-add"
                     />
-                    <label
-                      htmlFor="pdf-add"
-                      className="cursor-pointer inline-flex flex-col items-center gap-2"
-                    >
-                      {selectedPDF ? (
-                        <>
-                          <FileText size={32} className="text-primary-600" />
-                          <span className="text-sm font-medium text-slate-700">
-                            {selectedPDF.name}
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            {(selectedPDF.size / 1024 / 1024).toFixed(2)} MB
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Upload size={32} className="text-slate-400" />
-                          <span className="text-sm font-medium text-slate-600">
-                            クリックしてPDFか写真を選択
-                          </span>
-                          <span className="text-xs text-slate-400">最大10MBまで</span>
-                        </>
+                    {selectedPDF ? (
+                      <p className="flex min-w-0 items-center gap-2 text-base text-slate-800">
+                        <FileText size={16} className="shrink-0 text-primary-600" aria-hidden />
+                        <span className="min-w-0 break-all">{selectedPDF.name}</span>
+                        <span className="shrink-0 text-sm text-slate-600">{(selectedPDF.size / 1024 / 1024).toFixed(2)} MB</span>
+                      </p>
+                    ) : (
+                      <p className="text-sm text-slate-600">PDF か写真（JPG・PNG）を選びます。最大10MBまで。</p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label htmlFor="pdf-add" className={btnClass('secondary', 'cursor-pointer')}>
+                        <Upload size={16} aria-hidden />
+                        ファイルを選択
+                      </label>
+                      {selectedPDF && !isProcessingPDF && (
+                        <Button variant="text" onClick={() => { setSelectedPDF(null); said('pdfSelect', null); }}>
+                          選択を解除
+                        </Button>
                       )}
-                    </label>
+                    </div>
+                    <Said text={saidOf('pdfSelect')} />
                   </div>
 
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => setSelectedPDF(null)}
-                      className="flex-1 px-4 py-2 text-slate-500 hover:bg-slate-50 rounded-lg disabled:opacity-50"
-                      disabled={!selectedPDF}
-                    >
-                      クリア
-                    </button>
-                    {isProcessingPDF ? (
-                      <div className="flex-1 space-y-2">
-                        <ProcessingIndicator
-                          label={processingStage ?? '処理しています…'}
-                          sublabel="このままお待ちください。内容の量によって1〜3分ほどかかります。"
-                        />
-                        <button
-                          onClick={() => {
-                            cancelInFlight();
-                            setSelectedPDF(null);
-                            showToast('読み取りを中止しました。このPDFの記事は追加していません。', 'info');
-                          }}
-                          className="w-full px-4 py-2 border border-slate-300 text-slate-500 rounded-lg hover:bg-slate-50 text-sm transition"
-                        >
-                          中止する
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={handlePDFSelectAndExtractMetadata}
-                        disabled={!selectedPDF}
-                        className="flex-1 px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  {isProcessingPDF ? (
+                    <div className="space-y-2">
+                      <ProcessingIndicator
+                        label={processingStage ?? '処理しています…'}
+                        sublabel="このままお待ちください。内容の量によって1〜3分ほどかかります。"
+                      />
+                      <Button
+                        className="w-full md:w-auto"
+                        onClick={() => {
+                          cancelInFlight();
+                          setSelectedPDF(null);
+                          said('extract', '✓ 読み取りをキャンセルしました。このPDFの記事は追加していません。');
+                        }}
                       >
-                        <Sparkles size={18} />
-                        記事を抽出して追加
-                      </button>
-                    )}
-                  </div>
+                        キャンセル
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2 md:flex-row-reverse md:items-center md:justify-start">
+                      <Button
+                        variant="primary"
+                        icon={<Sparkles size={16} aria-hidden />}
+                        onClick={() => {
+                          // ファイルが無いときは押したところで伝える（ボタンは無効にしない。ルール 4-4）
+                          if (!selectedPDF) {
+                            said('extract', '先に「ファイルを選択」で PDF を選んでください。');
+                            return;
+                          }
+                          said('extract', null);
+                          handlePDFSelectAndExtractMetadata();
+                        }}
+                      >
+                        記事を抽出
+                      </Button>
+                      <Said text={saidOf('extract')} />
+                    </div>
+                  )}
                   </>
                   )}
                 </div>
-              </div>
+              </Panel>
+
+              {/* 登録済みPDF一覧 */}
+              {uploadedPDFs.length > 0 && (
+                <Panel title={`登録済みPDF（${uploadedPDFs.length}件）`} actions={<Said text={saidOf('pdfs')} />}>
+                  <ul className="divide-y divide-slate-200">
+                    {uploadedPDFs.map((pdf) => (
+                      <li
+                        key={pdf.pdfId}
+                        className="flex flex-col gap-2 py-2 md:flex-row md:items-center md:justify-between"
+                      >
+                        <div className="flex min-w-0 items-start gap-2">
+                          <FileText size={16} className="mt-1 shrink-0 text-primary-600" aria-hidden />
+                          <div className="min-w-0">
+                            <p className="text-base font-bold text-slate-800">
+                              {pdf.title}
+                              {pdf.issueNumber && (
+                                <span className="ml-2 text-sm font-normal text-slate-600">{pdf.issueNumber}</span>
+                              )}
+                            </p>
+                            <p className="break-all text-sm text-slate-600">
+                              {pdf.articleCount}件の記事・{pdf.file.name}・{new Date(pdf.uploadedAt).toLocaleTimeString('ja-JP')}
+                            </p>
+                          </div>
+                        </div>
+                        <Button
+                          variant="text"
+                          className="self-start md:self-auto"
+                          icon={<Trash2 size={16} aria-hidden />}
+                          onClick={() => handleDeletePDF(pdf.pdfId)}
+                        >
+                          削除
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              )}
 
               {/* 記事一覧表示 */}
               {accumulatedArticles.length > 0 && (
-                <div className="bg-white p-6 rounded-2xl shadow border border-slate-200">
-                  <div className="flex items-center justify-between mb-4">
-                    <h3 className="font-bold text-slate-800">
-                      {isEditMode ? (
-                        <>
-                          記事一覧 ({accumulatedArticles.length}件)
-                        </>
-                      ) : (
-                        `抽出された記事 (${accumulatedArticles.length}件)`
-                      )}
-                    </h3>
-                    <span className="flex items-center gap-1.5 text-sm text-green-700">
-                      <Check size={16} />
-                      記事は追加した時点で保存されています
-                    </span>
-                  </div>
-
+                <Panel
+                  title={isEditMode ? `記事一覧（${accumulatedArticles.length}件）` : `抽出した記事（${accumulatedArticles.length}件）`}
+                  actions={
+                    <>
+                      <span className="text-sm text-slate-600">記事は追加した時点で保存済み</span>
+                      <Said text={saidOf('articles')} />
+                    </>
+                  }
+                >
                   <ArticleList
                     articles={accumulatedArticles}
                     categories={MOCK_CATEGORIES}
                     onArticleUpdate={handleArticleUpdate}
                     onArticleDelete={handleArticleDelete}
                   />
-                </div>
+                </Panel>
               )}
             </div>
           )}
         </div>
       )}
 
-      {/* 保存済み一覧セクション */}
+      {/* 保存済み一覧（NewsletterList がパネルを持つので、ここでは包まない。ルール 3-3） */}
       {activeTab === 'saved' && (
-        <div className="bg-white p-6 rounded-2xl shadow border border-slate-200">
-          <NewsletterList key={guideNavCount} onEditNewsletter={handleStartEdit} returnToNewsletterId={returnToNewsletterId} />
-        </div>
+        <NewsletterList
+          key={guideNavCount}
+          onEditNewsletter={handleStartEdit}
+          returnToNewsletterId={returnToNewsletterId}
+          onCreateNew={() => setActiveTab('pdf')}
+        />
       )}
 
       {/* PDFメタデータ入力ダイアログ */}
@@ -1419,10 +1352,10 @@ export const CircularBoard: React.FC = () => {
 
       {/* メタデータ解析中のローディング表示 */}
       {isMetadataLoading && (
-        <div className="fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center z-40">
-          <div className="bg-white rounded-xl px-6 py-4 shadow-xl flex items-center gap-3">
-            <Loader2 size={20} className="animate-spin text-primary-600" />
-            <span className="text-slate-700 font-medium">PDFを解析中…</span>
+        <div className="fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center z-40 p-4">
+          <div className="bg-white rounded-lg px-6 py-4 flex items-center gap-2" role="status">
+            <Loader2 size={20} className="animate-spin text-primary-600" aria-hidden />
+            <span className="text-base text-slate-800">PDFを解析中…</span>
           </div>
         </div>
       )}

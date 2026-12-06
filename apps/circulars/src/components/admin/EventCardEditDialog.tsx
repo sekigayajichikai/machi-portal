@@ -28,8 +28,9 @@ import {
   type EventCard,
   type Venue,
   type Organizer, locateEventOnPageWithGemini } from '@cc-saas/shared';
-import { Loader2, X, Trash2, Sparkles, Calendar } from 'lucide-react';
+import { X, Trash2, Sparkles } from 'lucide-react';
 import { showError, showToast, appConfirm } from '@/components/ui/feedback';
+import { Button, Badge, Field, Said, useSaid, DelayedSpinner, inputClass, selectClass, textareaClass, labelClass } from '@/components/ui/kit';
 import { OrganizerSelect, CATEGORY_KEYS, CATEGORY_META, KIND_KEYS, KIND_META } from './EventCandidateDialog';
 import { ArticleLinkPicker } from './ArticleLinkPicker';
 import { CropEditor } from './CropEditor';
@@ -116,8 +117,11 @@ function toValues(f: Form): Partial<EventCard> {
 
 const STATUS_LABEL: Record<string, string> = { draft: '下書き', published: '公開中', archived: '旧版' };
 
-const inputCls = 'text-sm border border-slate-300 rounded px-2 py-1 w-full focus:outline-none focus:ring-2 focus:ring-primary-400/40';
-const labelCls = 'text-[11px] font-bold text-slate-500 mb-0.5 block';
+/** 種別・性質・画像の元を選ぶ欄（ラジオに近い見た目。選んでいるものは薄い青・太字・青い枠） */
+const choiceCls = (on: boolean) =>
+  `inline-flex min-h-11 items-center rounded-md border px-4 text-base transition ${
+    on ? 'border-primary-600 bg-primary-50 font-bold text-primary-800' : 'border-slate-400 bg-white text-slate-800 hover:bg-slate-50'
+  }`;
 
 export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId, onClose, onChanged }) => {
   const [card, setCard] = useState<AdminEventCard | null>(null);
@@ -131,6 +135,12 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
   /** 記事を選び直したときの表示用（題名・号名）。保存前の表示にだけ使う */
   const [pickedArticle, setPickedArticle] = useState<{ title: string; newsletter_title: string | null } | null>(null);
   const [generatingDesc, setGeneratingDesc] = useState(false);
+  /** 押したボタンの横に出す結果（5-5） */
+  const { said, saidOf } = useSaid();
+  /** 保存を押したときの、タイトル欄の誤り（5-7） */
+  const [titleError, setTitleError] = useState<string | null>(null);
+  /** 変更が無いのに保存を押したときの知らせ */
+  const [saveNote, setSaveNote] = useState<string | null>(null);
   /** 画像の切り出し: 元画像（押したときだけ読み込む。PDFの描画は重いので開いた瞬間には読まない） */
   const [cropSource, setCropSource] = useState<HTMLCanvasElement | null>(null);
   const [cropState, setCropState] = useState<'idle' | 'loading' | 'error'>('idle');
@@ -141,6 +151,7 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
   const locateOnPage = async () => {
     if (!cropSource || !card) return;
     setLocating(true);
+    said('locate', null);
     try {
       const box = await locateEventOnPageWithGemini({
         imageBase64: canvasToJpegBase64(cropSource),
@@ -154,7 +165,7 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
         return;
       }
       setCrop(cropFromBox(cropSource.width, cropSource.height, box));
-      showToast('記事の場所に合わせました。確かめて、必要なら直してから保存してください');
+      said('locate', '✓ 記事の場所に合わせました。確かめてから保存してください。');
     } catch (e) {
       console.error('記事の場所の探索エラー:', e);
       const msg = e instanceof Error ? e.message : String(e);
@@ -279,9 +290,12 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
     return () => document.removeEventListener('keydown', onKey);
   }, [pickingArticle, onClose]);
 
-  const set = (patch: Partial<Form>) => setForm((f) => (f ? { ...f, ...patch } : f));
+  const set = (patch: Partial<Form>) => {
+    setForm((f) => (f ? { ...f, ...patch } : f));
+    setSaveNote(null);
+  };
 
-  /** 変更された項目だけ（保存ボタンの有効化と更新内容に使う） */
+  /** 変更された項目だけ（「保存していない変更があります」の印と更新内容に使う） */
   const changes = useMemo(() => {
     if (!card || !form) return {};
     const before = toValues(toForm(card));
@@ -302,12 +316,24 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
   const dirty = Object.keys(changes).length > 0 || cropDirty || pageDirty;
 
   const close = async () => {
-    if (dirty && !(await appConfirm({ title: '保存していない変更があります。閉じますか？', confirmLabel: '保存せずに閉じる', danger: true }))) return;
+    if (dirty && !(await appConfirm({ title: '保存していない変更があります', confirmLabel: '破棄', cancelLabel: '編集に戻る', danger: true }))) return;
     onClose();
   };
 
   const save = async () => {
-    if (!card || !form || !form.title.trim()) return;
+    if (!card || !form) return;
+    // 保存ボタンは無効にせず、押したときに足りないものを伝える（4-4・5-7）
+    if (!form.title.trim()) {
+      setTitleError('タイトルを入力してください。');
+      setSaveNote(null);
+      return;
+    }
+    setTitleError(null);
+    if (!dirty) {
+      setSaveNote('変更はありません。');
+      return;
+    }
+    setSaveNote(null);
     setSaving(true);
     try {
       const updates: Partial<EventCard> = { ...changes };
@@ -348,7 +374,7 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
 
   const remove = async () => {
     if (!card) return;
-    if (!(await appConfirm({ title: `「${card.title}」を削除しますか？`, message: 'カレンダー・週次配信からも消えます。間違えたときは「ゴミ箱」から元に戻せます。', confirmLabel: '削除する', danger: true }))) return;
+    if (!(await appConfirm({ title: '予定の削除', message: `「${card.title}」を削除します。カレンダー・週次配信からも消えます。間違えたときは「ゴミ箱」から元に戻せます。`, confirmLabel: '削除', danger: true }))) return;
     try {
       await deleteEventCard(card.id);
       // カレンダーに載せていた場合は、そちらからも消す
@@ -376,6 +402,7 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
   const generateDescription = async () => {
     if (!card || !form) return;
     setGeneratingDesc(true);
+    said('desc', null);
     try {
       let articleText: string | null = null;
       if (form.linked_article_id) {
@@ -406,7 +433,7 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
         pdfBase64,
       });
       set({ description });
-      showToast('紹介文を作りました。読んで直してから保存してください');
+      said('desc', '✓ 紹介文を作りました。読んで直してから保存してください。');
     } catch (e) {
       console.error('紹介文の生成エラー:', e);
       const msg = e instanceof Error ? e.message : String(e);
@@ -458,213 +485,236 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
           <option key={v.id} value={v.name} />
         ))}
       </datalist>
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between p-4 border-b border-slate-200">
-          <h2 className="font-bold text-slate-800 flex items-center gap-2">
-            <Calendar size={18} className="text-primary-600" />
-            予定の編集
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+        <div className="flex items-start justify-between gap-2 border-b border-slate-200 px-4 py-2 md:px-6">
+          <div className="min-w-0 py-1">
+            <h2 className="text-xl font-bold leading-snug text-slate-800">予定の編集</h2>
             {card && (
-              <span className="text-xs font-normal text-slate-500">
-                {card.newsletter_title ?? '回覧板なし'}
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                <span className="break-words">{card.newsletter_title ?? '回覧板なし'}</span>
                 {card.newsletter_status && card.newsletter_status !== 'published' && (
-                  <span className="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">{STATUS_LABEL[card.newsletter_status] ?? card.newsletter_status}</span>
+                  <Badge tone="grey">{STATUS_LABEL[card.newsletter_status] ?? card.newsletter_status}</Badge>
                 )}
-              </span>
+              </p>
             )}
-          </h2>
-          <button onClick={close} className="p-1 text-slate-400 hover:text-slate-600" title="閉じる">
-            <X size={18} />
+          </div>
+          <button
+            type="button"
+            onClick={close}
+            aria-label="閉じる"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100"
+          >
+            <X size={20} aria-hidden />
           </button>
         </div>
 
         {loadError ? (
-          <p className="p-6 text-sm text-red-600">{loadError}</p>
+          <p className="p-4 text-base text-red-700 md:p-6">{loadError}</p>
         ) : !card || !form ? (
-          <p className="p-6 text-sm text-slate-400 flex items-center gap-2">
-            <Loader2 size={16} className="animate-spin" /> 読み込み中…
-          </p>
+          <div className="p-4 md:p-6">
+            <DelayedSpinner />
+          </div>
         ) : (
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            <div>
-              <label className={labelCls}>タイトル</label>
-              <input type="text" value={form.title} onChange={(e) => set({ title: e.target.value })} className={`${inputCls} font-medium`} />
+          <div className="flex-1 space-y-4 overflow-y-auto p-4 md:p-6">
+            <Field label="タイトル" htmlFor="ev-title" error={titleError}>
+              <input
+                id="ev-title"
+                type="text"
+                value={form.title}
+                onChange={(e) => {
+                  set({ title: e.target.value });
+                  if (titleError && e.target.value.trim()) setTitleError(null);
+                }}
+                className={`${inputClass} ${titleError ? 'border-red-600' : ''}`}
+                aria-invalid={!!titleError || undefined}
+              />
+            </Field>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field label="日付" htmlFor="ev-date">
+                <input id="ev-date" type="date" value={form.event_date} onChange={(e) => set({ event_date: e.target.value })} className={inputClass} />
+              </Field>
+              <Field label="時間" htmlFor="ev-time" hint="例: 10:00-12:00">
+                <input id="ev-time" type="text" value={form.event_time} onChange={(e) => set({ event_time: e.target.value })} className={inputClass} />
+              </Field>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className={labelCls}>日付</label>
-                <input type="date" value={form.event_date} onChange={(e) => set({ event_date: e.target.value })} className={inputCls} />
-              </div>
-              <div>
-                <label className={labelCls}>時間</label>
-                <input type="text" value={form.event_time} placeholder="例: 10:00-12:00" onChange={(e) => set({ event_time: e.target.value })} className={inputCls} />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className={labelCls}>場所（会場マスタの正式名に寄せます）</label>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field label="場所" htmlFor="ev-location" hint="会場マスタの正式名に寄せます。">
                 <input
+                  id="ev-location"
                   type="text"
                   list="venue-options-edit"
                   value={form.event_location}
-                  placeholder="例: 自治会館"
                   onChange={(e) => set({ event_location: e.target.value })}
                   onBlur={(e) => set({ event_location: resolveVenueName(e.target.value, venues) ?? '' })}
-                  className={inputCls}
+                  className={inputClass}
                 />
-              </div>
-              <div>
-                <label className={labelCls}>主催</label>
+              </Field>
+              <Field label="主催">
                 <OrganizerSelect value={form.organizer} options={orgOptions} onChange={(v) => set({ organizer: v })} onCreate={handleCreateOrganizer} />
-              </div>
+              </Field>
             </div>
 
-            <div>
-              <label className={labelCls}>種別・性質</label>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {CATEGORY_KEYS.map((cat) => {
-                  const active = form.category === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => set({ category: active ? null : cat })}
-                      className={`text-xs px-2 py-0.5 rounded font-medium border transition ${active ? 'bg-slate-700 text-white border-slate-700' : 'bg-white text-slate-400 border-slate-200 hover:border-slate-400'}`}
-                    >
-                      {CATEGORY_META[cat].icon} {CATEGORY_META[cat].label}
-                    </button>
-                  );
-                })}
-                <span className="text-slate-300 text-xs">|</span>
-                {KIND_KEYS.map((k) => {
-                  const active = form.kind === k;
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => set({ kind: active ? null : k })}
-                      className={`text-xs px-2 py-0.5 rounded font-medium border transition ${active ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-slate-400 border-slate-200 hover:border-slate-400'}`}
-                      title={KIND_META[k].title}
-                    >
-                      {KIND_META[k].icon} {KIND_META[k].label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className={labelCls}>申込締切</label>
-                <input type="date" value={form.apply_deadline} onChange={(e) => set({ apply_deadline: e.target.value })} className={inputCls} />
-              </div>
-              <div>
-                <label className={labelCls}>対象</label>
-                <input type="text" value={form.target_audience} placeholder="例: 65歳以上" onChange={(e) => set({ target_audience: e.target.value })} className={inputCls} />
-              </div>
-              <div>
-                <label className={labelCls}>費用</label>
-                <input type="text" value={form.fee} placeholder="例: 無料" onChange={(e) => set({ fee: e.target.value })} className={inputCls} />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-0.5">
-                <label className={labelCls}>紹介文（1〜2文。週次配信の⭐一押しと予定ページに表示）</label>
-                {hasGeminiEventAccess() && (
-                  <button
-                    type="button"
-                    onClick={generateDescription}
-                    disabled={generatingDesc}
-                    className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded hover:bg-amber-200 disabled:opacity-40"
-                  >
-                    {generatingDesc ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
-                    {generatingDesc ? '作っています…' : 'AIで紹介文を作る'}
+            {/* 種別・性質（もう一度押すと解除。「なし」でも解除できる） */}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div role="radiogroup" aria-labelledby="ev-category-label">
+                <span id="ev-category-label" className={labelClass}>
+                  種別
+                </span>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  <button type="button" role="radio" aria-checked={form.category === null} onClick={() => set({ category: null })} className={choiceCls(form.category === null)}>
+                    なし
                   </button>
-                )}
+                  {CATEGORY_KEYS.map((cat) => {
+                    const active = form.category === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => set({ category: active ? null : cat })}
+                        className={choiceCls(active)}
+                      >
+                        {CATEGORY_META[cat].label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <textarea
-                value={form.description}
-                rows={2}
-                placeholder="例: 地元の作品展示と演奏会。お茶を飲みながら気軽に楽しめます。"
-                onChange={(e) => set({ description: e.target.value })}
-                className={`${inputCls} resize-none leading-relaxed`}
-              />
+              <div role="radiogroup" aria-labelledby="ev-kind-label">
+                <span id="ev-kind-label" className={labelClass}>
+                  性質
+                </span>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  <button type="button" role="radio" aria-checked={form.kind === null} onClick={() => set({ kind: null })} className={choiceCls(form.kind === null)}>
+                    なし
+                  </button>
+                  {KIND_KEYS.map((k) => {
+                    const active = form.kind === k;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => set({ kind: active ? null : k })}
+                        className={choiceCls(active)}
+                        title={KIND_META[k].title}
+                      >
+                        {KIND_META[k].label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-              <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
-                <input type="checkbox" checked={form.weekly_topic} onChange={(e) => set({ weekly_topic: e.target.checked })} />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <Field label="申込締切" htmlFor="ev-deadline">
+                <input id="ev-deadline" type="date" value={form.apply_deadline} onChange={(e) => set({ apply_deadline: e.target.value })} className={inputClass} />
+              </Field>
+              <Field label="対象" htmlFor="ev-target">
+                <input id="ev-target" type="text" value={form.target_audience} onChange={(e) => set({ target_audience: e.target.value })} className={inputClass} />
+              </Field>
+              <Field label="費用" htmlFor="ev-fee">
+                <input id="ev-fee" type="text" value={form.fee} onChange={(e) => set({ fee: e.target.value })} className={inputClass} />
+              </Field>
+            </div>
+
+            <Field label="紹介文" htmlFor="ev-desc" hint="週次配信の一押しと予定ページに出る 1〜2 文です。">
+              <textarea
+                id="ev-desc"
+                value={form.description}
+                rows={3}
+                onChange={(e) => set({ description: e.target.value })}
+                className={`${textareaClass} resize-none`}
+              />
+              {hasGeminiEventAccess() && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button variant="secondary" icon={<Sparkles size={16} aria-hidden />} onClick={generateDescription} busy={generatingDesc} busyLabel="作成中…">
+                    AIで作成
+                  </Button>
+                  <Said text={saidOf('desc')} />
+                </div>
+              )}
+            </Field>
+
+            <div className="space-y-2">
+              <label className="flex min-h-11 cursor-pointer select-none items-center gap-2 text-base text-slate-800">
+                <input type="checkbox" className="h-5 w-5" checked={form.weekly_topic} onChange={(e) => set({ weekly_topic: e.target.checked })} />
                 ⭐ 週次配信の一押し候補
               </label>
               {form.weekly_topic && (
-                <input
-                  type="text"
-                  value={form.topic_reason}
-                  placeholder="根拠（例: 単独チラシ）"
-                  onChange={(e) => set({ topic_reason: e.target.value })}
-                  className="text-xs border border-slate-300 rounded px-2 py-0.5 w-48"
-                />
+                <Field label="一押しの根拠" htmlFor="ev-topic-reason" hint="例: 単独チラシ" className="md:max-w-xs">
+                  <input id="ev-topic-reason" type="text" value={form.topic_reason} onChange={(e) => set({ topic_reason: e.target.value })} className={inputClass} />
+                </Field>
               )}
-              <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none" title="週次LINE配信（今週のお知らせ）に載りません。カレンダーには載ります">
-                <input type="checkbox" checked={form.digest_exclude} onChange={(e) => set({ digest_exclude: e.target.checked })} />
-                🚫 週次配信に載せない（役員向け会議など）
-              </label>
+              <div>
+                <label className="flex min-h-11 cursor-pointer select-none items-center gap-2 text-base text-slate-800">
+                  <input type="checkbox" className="h-5 w-5" checked={form.digest_exclude} onChange={(e) => set({ digest_exclude: e.target.checked })} />
+                  週次配信に載せない
+                </label>
+                <p className="text-sm text-slate-600">役員向けの会議などに使い、カレンダーには載ります。</p>
+              </div>
             </div>
 
             {/* 記事リンク（号をまたいで選べる） */}
             <div>
-              <label className={labelCls}>記事リンク（読者側の「詳しく読む」）</label>
-              {form.linked_article_id ? (
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="truncate text-primary-700">🔗 {linkedTitle ?? '（記事）'}</span>
-                  {linkedNewsletter && <span className="shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{linkedNewsletter}</span>}
-                  <button type="button" onClick={() => setPickingArticle(true)} className="shrink-0 text-xs text-slate-500 hover:text-primary-700">
-                    選び直す
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      set({ linked_article_id: null });
-                      setPickedArticle(null);
-                    }}
-                    className="shrink-0 text-xs text-slate-400 hover:text-red-500"
-                  >
-                    解除
-                  </button>
-                </div>
-              ) : (
-                !pickingArticle && (
-                  <button type="button" onClick={() => setPickingArticle(true)} className="text-xs text-amber-600 hover:text-amber-800">
-                    ＋ 記事を選ぶ（公開中のすべての回覧板から）
-                  </button>
-                )
-              )}
-              {pickingArticle && (
-                <div className="mt-1.5">
-                  <ArticleLinkPicker
-                    newsletterId={card.newsletter_id}
-                    value={form.linked_article_id}
-                    onChange={(a) => {
-                      set({ linked_article_id: a?.id ?? null });
-                      setPickedArticle(a ? { title: a.title, newsletter_title: a.newsletter_id === card.newsletter_id ? null : a.newsletter_title } : null);
-                      setPickingArticle(false);
-                    }}
-                    onClose={() => setPickingArticle(false)}
-                  />
-                </div>
-              )}
+              <span className={labelClass}>記事リンク</span>
+              <p className="mt-1 text-sm text-slate-600">読者側の「詳しく読む」のリンク先です。</p>
+              <div className="mt-1">
+                {form.linked_article_id ? (
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <span className="min-w-0 break-words text-base text-primary-700">{linkedTitle ?? '（記事）'}</span>
+                    {linkedNewsletter && <span className="text-sm text-slate-600">{linkedNewsletter}</span>}
+                    <Button variant="text" onClick={() => setPickingArticle(true)}>
+                      変更
+                    </Button>
+                    <Button
+                      variant="text"
+                      onClick={() => {
+                        set({ linked_article_id: null });
+                        setPickedArticle(null);
+                      }}
+                    >
+                      解除
+                    </Button>
+                  </div>
+                ) : (
+                  !pickingArticle && (
+                    <Button variant="secondary" onClick={() => setPickingArticle(true)}>
+                      記事を選ぶ
+                    </Button>
+                  )
+                )}
+                {pickingArticle && (
+                  <div className="mt-2">
+                    <ArticleLinkPicker
+                      newsletterId={card.newsletter_id}
+                      value={form.linked_article_id}
+                      onChange={(a) => {
+                        set({ linked_article_id: a?.id ?? null });
+                        setPickedArticle(a ? { title: a.title, newsletter_title: a.newsletter_id === card.newsletter_id ? null : a.newsletter_title } : null);
+                        setPickingArticle(false);
+                      }}
+                      onClose={() => setPickingArticle(false)}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* 由来PDF（号のPDFから選ぶ） */}
             <div>
-              <label className={labelCls}>由来PDF（チラシ。週次配信の画像とリンク先に使います。左で号を選ぶと、右にその号のPDFが出ます）</label>
+              <span className={labelClass}>由来PDF</span>
+              <p className="mt-1 text-sm text-slate-600">週次配信の画像とリンク先に使うチラシで、号を選ぶとその号のPDFが出ます。</p>
               {/* 2段: 号を選ぶ → その号のPDFを選ぶ。号を切り替えただけでは由来PDFは変わらない（PDFを選んだときに変わる） */}
-              <div className="flex flex-col sm:flex-row gap-1.5">
+              <div className="mt-1 flex flex-col gap-2 md:flex-row">
                 <select
                   aria-label="由来PDFの号"
                   value={pdfIssue?.key ?? ''}
                   onChange={(e) => setPdfIssueKey(e.target.value)}
-                  className={`${inputCls} sm:w-2/5`}
+                  className={`${selectClass} md:w-2/5`}
                   disabled={pdfGroups.length === 0}
                 >
                   {pdfGroups.length === 0 && <option value="">（PDFのある号がありません）</option>}
@@ -678,7 +728,7 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
                   aria-label="由来PDF"
                   value={form.source_pdf_url ?? ''}
                   onChange={(e) => set({ source_pdf_url: e.target.value || null })}
-                  className={`${inputCls} sm:flex-1`}
+                  className={`${selectClass} md:flex-1`}
                   disabled={pdfGroups.length === 0 && !form.source_pdf_url}
                 >
                   <option value="">（なし）</option>
@@ -695,9 +745,9 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
                   )}
                 </select>
               </div>
-              {/* 他の号のPDFが付いているときは、どの号のものかを見出しの下に出す */}
+              {/* 他の号のPDFが付いているときは、どの号のものかを欄の下に出す */}
               {form.source_pdf_url && !card.newsletter_pdfs.some((p) => p.url === form.source_pdf_url) && (
-                <p className="text-[11px] text-slate-600 mt-1">
+                <p className="mt-1 text-sm text-slate-600">
                   {(() => {
                     const g = pdfGroups.find((x) => x.pdfs.some((p) => p.url === form.source_pdf_url));
                     return g ? `この予定の号とは別の号「${g.label}」のPDFです。` : 'この予定の号のPDF一覧には無いPDFです（直接URLで付いています）。';
@@ -706,9 +756,9 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
               )}
               {/* スキャン画像のPDFは日付を読み違えていることがあるので、元のページを開いて見比べられるようにする */}
               {form.source_pdf_url && pdfInfo?.isScan && (
-                <div className="mt-1.5">
-                  <p className="text-[11px] text-amber-800 mb-1">
-                    ⚠ このPDFは文字データのない<strong>スキャン画像</strong>です。AIが目で見て読むため、日付や予定の名前を取り違えていることがあります。
+                <div className="mt-2">
+                  <p className="mb-1 text-sm text-amber-900">
+                    ⚠ このPDFは<strong>スキャン画像</strong>なので、日付や予定の名前を読み違えていることがあります。
                   </p>
                   <PdfPagePeek
                     url={form.source_pdf_url}
@@ -721,23 +771,21 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
 
             {/* 画像の元と切り出し（週次配信の一押しカード用） */}
             <div>
-              <label className={labelCls}>週次配信カードに載せる画像</label>
+              <span className={labelClass}>週次配信カードの画像</span>
               {imageKindOptions.length > 0 && (
-                <div className="flex flex-wrap gap-2 mb-1.5 text-xs">
-                  {/* 3種類を常に並べ、この予定に無いものはグレーアウト。「詳しく見る」のリンク先とは別 */}
+                <div className="mt-1 mb-2 flex flex-wrap gap-2" role="radiogroup" aria-label="週次配信カードの画像">
+                  {/* 3種類を常に並べ、この予定に無いものは「（なし）」を添えて選べなくする。「詳しく見る」のリンク先とは別 */}
                   {IMAGE_KINDS.map((k) => {
                     const available = imageKindOptions.includes(k);
                     const on = currentImageKind === k;
                     return (
                       <label
                         key={k}
-                        className={`flex items-center gap-1 px-2 py-1 rounded-full border ${
+                        className={
                           !available
-                            ? 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed line-through'
-                            : on
-                              ? 'bg-slate-700 text-white border-slate-700 cursor-pointer'
-                              : 'bg-white text-slate-600 border-slate-300 cursor-pointer hover:border-slate-400'
-                        }`}
+                            ? 'inline-flex min-h-11 cursor-not-allowed items-center rounded-md border border-slate-300 bg-slate-100 px-4 text-base text-slate-500'
+                            : `${choiceCls(on)} cursor-pointer`
+                        }
                         title={
                           !available
                             ? k === 'pdf'
@@ -748,90 +796,80 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
                             : ''
                         }
                       >
-                        <input type="radio" name="hero-source" className="hidden" disabled={!available} checked={on} onChange={() => available && changeImageKind(k)} />
+                        <input type="radio" name="hero-source" className="sr-only" disabled={!available} checked={on} onChange={() => available && changeImageKind(k)} />
                         {IMAGE_KIND_LABEL[k]}
+                        {!available && '（なし）'}
                       </label>
                     );
                   })}
                 </div>
               )}
-              <label className={labelCls}>
-                切り抜き
-                {imgSrc && (
-                  <span className="ml-1 font-normal text-slate-400">
-                    {imgSrc.kind === 'photo' ? '（記事の写真）' : imgSrc.fallback ? `（回覧板の先頭PDFの${page}ページ目・代用）` : `（チラシPDFの${page}ページ目）`}
-                  </span>
-                )}
-              </label>
-              {imgSrc?.kind === 'pdf' && cropSource && (
-                <PdfPagePicker
-                  count={pdfPageCount(imgSrc.url)}
-                  value={page}
-                  onChange={(p) => {
-                    setHeroPage(p);
-                    loadCropSource(p);
-                  }}
-                  disabled={cropState === 'loading'}
-                />
+              <span className={`${labelClass} mt-2`}>切り抜き</span>
+              {imgSrc && (
+                <p className="mt-1 text-sm text-slate-600">
+                  {imgSrc.kind === 'photo' ? '記事の写真から切り抜きます。' : imgSrc.fallback ? `回覧板の先頭PDFの${page}ページ目で代用しています。` : `チラシPDFの${page}ページ目から切り抜きます。`}
+                </p>
               )}
-              {!imgSrc ? (
-                <p className="text-xs text-slate-400">チラシPDFも記事の写真も無いので、カードは文字だけになります。</p>
-              ) : cropSource && crop ? (
-                <>
-                  <CropEditor source={cropSource} value={crop} onChange={setCrop} />
-                  {hasGeminiEventAccess() && (
-                    <button
-                      type="button"
-                      onClick={locateOnPage}
-                      disabled={locating}
-                      className="mt-1.5 px-2 py-1 text-xs font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-lg hover:bg-amber-200 disabled:opacity-40"
-                      title="AIが紙面の中からこの予定の記事を探し、切り抜きの位置と大きさをそこに合わせます（提案なので、確かめてから保存）"
-                    >
-                      {locating ? '探しています…' : '✨ AIで記事の場所を探す'}
-                    </button>
-                  )}
-                </>
-              ) : (
-                <div className="text-xs text-slate-500">
-                  <button
-                    type="button"
-                    onClick={() => loadCropSource()}
+              <div className="mt-1">
+                {imgSrc?.kind === 'pdf' && cropSource && (
+                  <PdfPagePicker
+                    count={pdfPageCount(imgSrc.url)}
+                    value={page}
+                    onChange={(p) => {
+                      setHeroPage(p);
+                      loadCropSource(p);
+                    }}
                     disabled={cropState === 'loading'}
-                    className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1"
-                  >
-                    {cropState === 'loading' && <Loader2 size={12} className="animate-spin" />}
-                    {cropState === 'loading' ? '画像を読み込み中…' : '画像を読み込んで切り抜きを調整'}
-                  </button>
-                  {cropState === 'error' && <p className="mt-1 text-red-600">画像を読み込めませんでした。もう一度押してください。</p>}
-                  {(form.source_pdf_url ?? null) !== (card.source_pdf_url ?? null) && (
-                    <p className="mt-1 text-slate-400">由来PDFを変えた場合は、保存してから開き直すと新しいPDFで切り出せます。</p>
-                  )}
-                </div>
-              )}
+                  />
+                )}
+                {!imgSrc ? (
+                  <p className="text-sm text-slate-600">チラシPDFも記事の写真も無いので、カードは文字だけになります。</p>
+                ) : cropSource && crop ? (
+                  <>
+                    <CropEditor source={cropSource} value={crop} onChange={setCrop} />
+                    {hasGeminiEventAccess() && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <Button variant="secondary" icon={<Sparkles size={16} aria-hidden />} onClick={locateOnPage} busy={locating} busyLabel="探しています…">
+                          AIで記事の場所を探す
+                        </Button>
+                        <Said text={saidOf('locate')} />
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="text-sm text-slate-600">
+                    <Button variant="secondary" onClick={() => loadCropSource()} busy={cropState === 'loading'} busyLabel="画像を読み込み中…">
+                      切り抜きを編集
+                    </Button>
+                    {cropState === 'error' && <p className="mt-1 font-bold text-red-700">画像を読み込めませんでした。もう一度押してください。</p>}
+                    {(form.source_pdf_url ?? null) !== (card.source_pdf_url ?? null) && (
+                      <p className="mt-1">由来PDFを変えた場合は、保存してから開き直すと新しいPDFで切り出せます。</p>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2 p-4 border-t border-slate-200">
-          <button
-            onClick={remove}
-            disabled={!card}
-            className="flex items-center gap-1 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 rounded-lg disabled:opacity-40"
-          >
-            <Trash2 size={14} /> 削除
-          </button>
-          <div className="flex gap-2">
-            <button onClick={close} className="px-4 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-200 px-4 py-4 md:flex-row md:items-center md:justify-between md:px-6">
+          <Button variant="secondary" icon={<Trash2 size={16} aria-hidden />} onClick={remove}>
+            削除
+          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {saveNote ? (
+              <span className="text-sm text-slate-600" role="status">
+                {saveNote}
+              </span>
+            ) : (
+              dirty && <span className="text-sm text-slate-700">保存していない変更があります</span>
+            )}
+            <Button variant="secondary" onClick={close}>
               キャンセル
-            </button>
-            <button
-              onClick={save}
-              disabled={!form || saving || !dirty || !form.title.trim()}
-              className="flex items-center gap-1 px-4 py-1.5 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-lg disabled:opacity-40"
-            >
-              {saving && <Loader2 size={14} className="animate-spin" />}
-              {saving ? '保存しています…' : '保存'}
-            </button>
+            </Button>
+            <Button variant="primary" onClick={save} busy={saving} busyLabel="保存中…">
+              保存
+            </Button>
           </div>
         </div>
       </div>
