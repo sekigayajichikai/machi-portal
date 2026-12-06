@@ -5,7 +5,7 @@
  * 場所や主催の表記ゆれ）はどれも号をまたぐので、全号のカードを日付順に1つの一覧で扱う。
  * - 既定は「今日以降（＋日付未定）・全号」。下書き・旧版の号のカードはバッジで区別（公開側には出ていない）
  * - 同じ日に似た題名の予定（eventMatch.ts の isSameEventTitle）があれば行の下に警告し、見比べて片方にまとめられる
- * - 場所・主催が会場マスタ／主催団体マスタに無い表記なら薄い黄色
+ * - 場所・主催が会場マスタ／主催団体マスタに無い表記なら薄い黄色に「マスタ未登録」を添える
  * - 行をクリックすると編集ダイアログ（号の画面・週次配信と同じもの）
  * 仕様: docs/予定管理-設計.md
  */
@@ -23,8 +23,9 @@ import {
   type AdminEventCard,
   type Venue,
 } from '@cc-saas/shared';
-import { Loader2, Search, RefreshCw, AlertTriangle, X, Calendar, CalendarCheck, Sparkles } from 'lucide-react';
-import { showError, showToast, appConfirm } from '@/components/ui/feedback';
+import { Search, RefreshCw, AlertTriangle, X, CalendarCheck, Sparkles } from 'lucide-react';
+import { showError, appConfirm } from '@/components/ui/feedback';
+import { Button, Badge, PageTitle, Said, useSaid, DelayedSpinner, inputClass, selectClass } from '@/components/ui/kit';
 import { EventCardEditDialog } from './EventCardEditDialog';
 import { CalendarSyncDialog } from './CalendarSyncDialog';
 import { CATEGORY_META, KIND_META } from './EventCandidateDialog';
@@ -44,21 +45,21 @@ const mdw = (ymd: string | null) => {
   return `${d.getMonth() + 1}/${d.getDate()}(${WEEKDAYS[d.getDay()]})`;
 };
 
-const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-  draft: { label: '下書き', cls: 'bg-slate-200 text-slate-600' },
-  archived: { label: '旧版', cls: 'bg-slate-200 text-slate-500' },
+const STATUS_BADGE: Record<string, { label: string }> = {
+  draft: { label: '下書き' },
+  archived: { label: '旧版' },
 };
 
 type TypeFilter = 'all' | 'reserve' | 'recurring' | 'open' | 'none' | 'community' | 'support' | 'class';
 const TYPE_FILTERS: Array<{ key: TypeFilter; label: string }> = [
   { key: 'all', label: '種別・性質: すべて' },
-  { key: 'reserve', label: `${CATEGORY_META.reserve.icon} ${CATEGORY_META.reserve.label}` },
-  { key: 'recurring', label: `${CATEGORY_META.recurring.icon} ${CATEGORY_META.recurring.label}` },
-  { key: 'open', label: `${CATEGORY_META.open.icon} ${CATEGORY_META.open.label}` },
+  { key: 'reserve', label: CATEGORY_META.reserve.label },
+  { key: 'recurring', label: CATEGORY_META.recurring.label },
+  { key: 'open', label: CATEGORY_META.open.label },
   { key: 'none', label: '種別なし' },
-  { key: 'community', label: `${KIND_META.community.icon} ${KIND_META.community.label}` },
-  { key: 'support', label: `${KIND_META.support.icon} ${KIND_META.support.label}` },
-  { key: 'class', label: `${KIND_META.class.icon} ${KIND_META.class.label}` },
+  { key: 'community', label: KIND_META.community.label },
+  { key: 'support', label: KIND_META.support.label },
+  { key: 'class', label: KIND_META.class.label },
 ];
 
 export const EventsPanel: React.FC = () => {
@@ -81,6 +82,8 @@ export const EventsPanel: React.FC = () => {
   /** AIの点検結果（予定ID → 指摘）。「AIで点検」を押したときだけ入る */
   const [aiIssues, setAiIssues] = useState<Map<string, EventIssue[]>>(new Map());
   const [checking, setChecking] = useState(false);
+  /** 押したボタンの横に出す結果（5-5） */
+  const { said, saidOf } = useSaid();
 
   /** 機械判定の点検（常に効く。費用ゼロ） */
   const ruleIssues = useMemo(() => {
@@ -101,6 +104,7 @@ export const EventsPanel: React.FC = () => {
     const targets = visible.filter((c) => c.event_date);
     if (targets.length === 0) return;
     setChecking(true);
+    said('ai', null);
     try {
       const found = await checkEvents(
         targets.map((c, i) => ({
@@ -119,7 +123,7 @@ export const EventsPanel: React.FC = () => {
         m.set(card.id, [...(m.get(card.id) ?? []), { from: 'ai', reason: f.reason, severity: f.severity }]);
       }
       setAiIssues(m);
-      showToast(found.length === 0 ? 'AIの点検で気になる予定はありませんでした' : `AIが ${m.size} 件の予定を「確認したほうがよい」と挙げました`);
+      said('ai', found.length === 0 ? '✓ 気になる予定はありませんでした' : `✓ ${m.size}件の予定に指摘があります`);
     } catch (e: any) {
       console.error('AI点検エラー:', e);
       const msg = String(e?.message ?? e);
@@ -201,8 +205,8 @@ export const EventsPanel: React.FC = () => {
   /** keep を残し drop を消す（keep の空欄は drop の値で埋める） */
   const merge = async (keep: AdminEventCard, drop: AdminEventCard) => {
     const ok = await appConfirm({
-      title: `「${keep.title}」（${keep.newsletter_title ?? '回覧板なし'}）を残し、もう片方を削除しますか？`,
-      message: `削除: 「${drop.title}」（${drop.newsletter_title ?? '回覧板なし'}）\n残す側の空欄（時間・場所・主催・記事リンク・紹介文など）は、削除する側の値で埋めます。`,
+      title: '予定の統合',
+      message: `残す: 「${keep.title}」（${keep.newsletter_title ?? '回覧板なし'}）\n削除:「${drop.title}」（${drop.newsletter_title ?? '回覧板なし'}）\n残す側の空欄（時間・場所・主催・記事リンク・紹介文など）は、削除する側の値で埋めます。`,
       confirmLabel: '1件にまとめる',
       danger: true,
     });
@@ -214,7 +218,7 @@ export const EventsPanel: React.FC = () => {
       await deleteEventCard(drop.id);
       // カレンダーに載せていた場合は、そちらからも消す（残す側は次の「カレンダーに反映」で更新される）
       await removeCalendarEventByCard(drop.id).catch((e) => console.warn('カレンダーからの削除に失敗:', e));
-      showToast('1件にまとめました');
+      said('merge', '✓ 1件にまとめました');
       setComparing(null);
       await load();
     } catch (e) {
@@ -225,177 +229,181 @@ export const EventsPanel: React.FC = () => {
     }
   };
 
+  const hasUnknown = visible.some((c) => unknownVenue(c.event_location) || unknownOrganizer(c.organizer));
+  const hasUnpublished = visible.some((c) => !!c.newsletter_status && !!STATUS_BADGE[c.newsletter_status]);
+  /** マスタに無い場所・主催の印（色だけに頼らず文字でも示す。7-6） */
+  const unregistered = <span className="ml-1 rounded-md bg-yellow-100 px-1 text-yellow-900">マスタ未登録</span>;
+
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 p-4">
-        <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
-          <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-            <Calendar size={20} className="text-primary-600" /> 予定
-            <span className="text-sm font-normal text-slate-500">
-              {visible.length}件{dupCount > 0 && <span className="ml-2 text-amber-700 font-bold">⚠ 重複の疑い {dupCount}件</span>}
-            </span>
-          </h2>
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="タイトル・場所・主催で検索"
-                className="text-sm border border-slate-300 rounded-lg pl-7 pr-2 py-1.5 w-56"
-              />
-            </div>
-            <button
-              onClick={runAiCheck}
-              disabled={checking}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-lg hover:bg-amber-200 transition disabled:opacity-40"
-              title="一覧の予定をAIがまとめて点検し、タイトルが予定の名前になっていないものなど「確認したほうがよい予定」を挙げます"
-            >
-              {checking ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-              {checking ? '点検しています…' : 'AIで点検'}
-            </button>
-            <button
-              onClick={() => setSyncing(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition"
-              title="公開中の回覧板の予定（今日以降）を自治会カレンダーに載せます。何が変わるかを先に確認できます"
-            >
-              <CalendarCheck size={15} /> カレンダーに反映
-            </button>
-            <button onClick={load} className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg" title="読み直す">
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-            </button>
-          </div>
+    <div>
+      <PageTitle
+        sub={
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>{visible.length}件</span>
+            {dupCount > 0 && <span className="font-bold text-amber-800">⚠ 重複の疑い {dupCount}件</span>}
+            <Said text={saidOf('merge')} />
+          </span>
+        }
+        actions={
+          <>
+            <Button variant="text" icon={<RefreshCw size={16} aria-hidden />} onClick={load} busy={loading}>
+              再読み込み
+            </Button>
+            <Said text={saidOf('ai')} />
+            <Button variant="secondary" icon={<Sparkles size={16} aria-hidden />} onClick={runAiCheck} busy={checking} busyLabel="点検中…">
+              AIで点検
+            </Button>
+            <Button variant="primary" icon={<CalendarCheck size={16} aria-hidden />} onClick={() => setSyncing(true)}>
+              カレンダーに反映
+            </Button>
+          </>
+        }
+      >
+        予定
+      </PageTitle>
+
+      {/* 絞り込み */}
+      <div className="mb-4 flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+        <div className="relative w-full md:w-64">
+          <Search size={16} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="予定の検索"
+            placeholder="タイトル・場所・主催で検索"
+            className={`${inputClass} pl-8`}
+          />
         </div>
-        <div className="flex items-center gap-2 flex-wrap text-sm">
-          <select value={includePast ? 'all' : 'future'} onChange={(e) => setIncludePast(e.target.value === 'all')} className="border border-slate-300 rounded-lg px-2 py-1">
-            <option value="future">今日以降</option>
-            <option value="all">過去も表示</option>
-          </select>
-          <select value={newsletterFilter} onChange={(e) => setNewsletterFilter(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1 max-w-[16rem]">
-            <option value="all">回覧板: すべて</option>
-            {newsletterOptions.map(([id, n]) => (
-              <option key={id} value={id}>
-                {n.title}
-                {n.status && STATUS_BADGE[n.status] ? `（${STATUS_BADGE[n.status].label}）` : ''}
-              </option>
-            ))}
-          </select>
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as TypeFilter)} className="border border-slate-300 rounded-lg px-2 py-1">
-            {TYPE_FILTERS.map((t) => (
-              <option key={t.key} value={t.key}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-          <label className="flex items-center gap-1 cursor-pointer select-none text-slate-700">
-            <input type="checkbox" checked={topicOnly} onChange={(e) => setTopicOnly(e.target.checked)} /> ⭐だけ
-          </label>
-          <label className="flex items-center gap-1 cursor-pointer select-none text-slate-700">
-            <input type="checkbox" checked={showExcluded} onChange={(e) => setShowExcluded(e.target.checked)} /> 🚫配信除外も表示
-          </label>
-        </div>
+        <select aria-label="期間" value={includePast ? 'all' : 'future'} onChange={(e) => setIncludePast(e.target.value === 'all')} className={`${selectClass} md:w-auto`}>
+          <option value="future">今日以降</option>
+          <option value="all">過去も表示</option>
+        </select>
+        <select aria-label="回覧板" value={newsletterFilter} onChange={(e) => setNewsletterFilter(e.target.value)} className={`${selectClass} md:w-auto md:max-w-xs`}>
+          <option value="all">回覧板: すべて</option>
+          {newsletterOptions.map(([id, n]) => (
+            <option key={id} value={id}>
+              {n.title}
+              {n.status && STATUS_BADGE[n.status] ? `（${STATUS_BADGE[n.status].label}）` : ''}
+            </option>
+          ))}
+        </select>
+        <select aria-label="種別・性質" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as TypeFilter)} className={`${selectClass} md:w-auto`}>
+          {TYPE_FILTERS.map((t) => (
+            <option key={t.key} value={t.key}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+        <label className="flex min-h-11 cursor-pointer select-none items-center gap-2 text-base text-slate-800">
+          <input type="checkbox" className="h-5 w-5" checked={topicOnly} onChange={(e) => setTopicOnly(e.target.checked)} /> 一押し候補だけ
+        </label>
+        <label className="flex min-h-11 cursor-pointer select-none items-center gap-2 text-base text-slate-800">
+          <input type="checkbox" className="h-5 w-5" checked={showExcluded} onChange={(e) => setShowExcluded(e.target.checked)} /> 配信除外も表示
+        </label>
       </div>
 
-      {/* 黄色の印の意味。ツールチップだけでは気づけないので、一覧の上に小さく出す */}
-      {visible.some((c) => unknownVenue(c.event_location) || unknownOrganizer(c.organizer)) && (
-        <p className="mb-2 text-xs text-slate-500">
-          <span className="bg-yellow-100 text-yellow-900 px-1 rounded">黄色</span>
-          {' '}の場所・主催は、マスタに登録がありません。
-          施設名が抜けていないか確かめて、よく使うものはマスタに登録してください。
-        </p>
+      {/* 印の意味。ツールチップだけでは気づけないので、一覧の上に 1 文で出す */}
+      {(hasUnknown || hasUnpublished) && (
+        <div className="mb-4 space-y-1 text-sm text-slate-600">
+          {hasUnknown && <p>「マスタ未登録」の場所・主催は、施設名の抜けや表記を確かめて、よく使うものはマスタに登録してください。</p>}
+          {hasUnpublished && <p>「下書き」「旧版」の回覧板の予定は、カレンダーと週次配信に出ません。</p>}
+        </div>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200">
+      <div className="rounded-lg border border-slate-200 bg-white">
         {loading && cards.length === 0 ? (
-          <p className="p-8 text-center text-slate-400 flex items-center justify-center gap-2">
-            <Loader2 size={18} className="animate-spin" /> 読み込み中…
-          </p>
+          <div className="p-8">
+            <DelayedSpinner />
+          </div>
         ) : visible.length === 0 ? (
-          <p className="p-8 text-center text-sm text-slate-400">当てはまる予定がありません。</p>
+          <p className="p-8 text-center text-base text-slate-600">当てはまる予定はありません。絞り込みの条件を変えてください。</p>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-slate-200">
             {visible.map((c) => {
               const badge = c.newsletter_status ? STATUS_BADGE[c.newsletter_status] : undefined;
+              const issues = issuesOf(c);
+              const ib = issueBadge(issues);
+              const high = issues.some((i) => i.severity === 'high');
               const dups = (duplicates.get(c.id) ?? [])
                 .map((h) => ({ card: byId.get(h.id), reason: h.reason }))
                 .filter((x): x is { card: AdminEventCard; reason: DuplicateReason } => !!x.card);
               return (
-                <li key={c.id} className={c.digest_exclude ? 'bg-slate-50/60' : ''}>
-                  <button type="button" onClick={() => setEditingId(c.id)} className="w-full text-left px-4 py-2 hover:bg-primary-50/40 transition">
-                    <div className="flex items-baseline gap-x-3 gap-y-0.5 flex-wrap">
-                      <span className={`text-sm font-bold w-20 shrink-0 ${c.event_date ? 'text-blue-600' : 'text-slate-400'}`}>{mdw(c.event_date)}</span>
-                      <span className="text-xs text-slate-500 w-24 shrink-0 truncate">{c.event_time ?? ''}</span>
-                      <span className="text-sm font-medium text-slate-800 flex-1 min-w-[10rem] truncate">
-                        {c.weekly_topic && <span title={c.topic_reason ? `一押し候補（${c.topic_reason}）` : '一押し候補'}>⭐ </span>}
-                        {c.title}
+                <li key={c.id} className={c.digest_exclude ? 'bg-slate-50' : ''}>
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(c.id)}
+                    className="flex w-full flex-col gap-1 px-4 py-2 text-left transition hover:bg-primary-50 md:flex-row md:items-start md:gap-4"
+                  >
+                    {/* 日付・時刻（携帯では題名の上） */}
+                    <span className="flex flex-wrap items-baseline gap-x-2 md:w-48 md:shrink-0">
+                      <span className={`text-base ${c.event_date ? 'text-slate-900' : 'text-slate-600'}`}>{mdw(c.event_date)}</span>
+                      {c.event_time && <span className="text-sm text-slate-600">{c.event_time}</span>}
+                    </span>
+                    {/* 題名と補足 */}
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-base text-slate-900">{c.title}</span>
+                      <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+                        {c.weekly_topic && <span>⭐ 一押し候補{c.topic_reason ? `（${c.topic_reason}）` : ''}</span>}
+                        {c.category && <span>{CATEGORY_META[c.category].label}</span>}
+                        {c.kind && <span>{KIND_META[c.kind].label}</span>}
+                        {c.apply_deadline && <span>締切 {mdw(c.apply_deadline)}</span>}
+                        <span className="break-words">{c.newsletter_title ?? '回覧板なし'}</span>
+                        {c.source_pdf_url && <span>由来PDFあり</span>}
+                        {c.digest_exclude && <span>週次配信に載せない</span>}
                       </span>
-                      <span className="flex items-center gap-1.5 text-[11px] shrink-0 flex-wrap">
-                        {c.category && <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{CATEGORY_META[c.category].icon} {CATEGORY_META[c.category].label}</span>}
-                        {c.kind && <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">{KIND_META[c.kind].label}</span>}
-                        {c.apply_deadline && <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700">締切 {mdw(c.apply_deadline)}</span>}
-                        {c.source_pdf_url && <span title={`由来PDF: ${c.source_pdf_label ?? ''}`}>📎</span>}
-                        {c.linked_article && (
-                          <span title={`記事: ${c.linked_article.title}${c.linked_article_newsletter_title ? `（${c.linked_article_newsletter_title}）` : ''}`}>🔗</span>
-                        )}
-                        {c.digest_exclude && <span title="週次配信に載せない">🚫</span>}
-                        {(() => {
-                          const b = issueBadge(issuesOf(c));
-                          return b ? <span className={`px-1.5 py-0.5 rounded font-medium ${b.cls}`} title={b.title}>{b.label}</span> : null;
-                        })()}
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 max-w-[10rem] truncate">{c.newsletter_title ?? '回覧板なし'}</span>
-                        {badge && <span className={`px-1.5 py-0.5 rounded ${badge.cls}`} title="この回覧板は公開されていないので、カレンダー・週次配信には出ません">{badge.label}</span>}
+                      {(c.event_location || c.organizer || c.linked_article) && (
+                        <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+                          {c.event_location && (
+                            <span className="break-words">
+                              場所: {c.event_location}
+                              {unknownVenue(c.event_location) && unregistered}
+                            </span>
+                          )}
+                          {c.organizer && (
+                            <span className="break-words">
+                              主催: {c.organizer}
+                              {unknownOrganizer(c.organizer) && unregistered}
+                            </span>
+                          )}
+                          {c.linked_article && (
+                            <span className="break-words text-primary-700">
+                              記事: {c.linked_article.title}
+                              {c.linked_article_newsletter_title && c.linked_article.newsletter_id !== c.newsletter_id && `（${c.linked_article_newsletter_title}）`}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </span>
+                    {/* 札は状態だけ、2 枚まで（携帯では下に） */}
+                    {(ib || badge) && (
+                      <span className="flex flex-wrap gap-2 md:shrink-0">
+                        {ib && <Badge tone={high ? 'red' : 'yellow'}>{ib.label}</Badge>}
+                        {badge && <Badge tone="grey">{badge.label}</Badge>}
                       </span>
-                    </div>
-                    {(c.event_location || c.organizer || c.linked_article) && (
-                      <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5 pl-[5.75rem] flex-wrap">
-                        {c.event_location && (
-                          <span
-                            className={unknownVenue(c.event_location) ? 'bg-yellow-100 text-yellow-900 px-1 rounded' : ''}
-                            title={unknownVenue(c.event_location) ? '会場マスタに登録がありません。施設名が抜けていないか確かめてください（例:「多目的ホール」→「西金沢地域ケアプラザ 多目的ホール」）' : ''}
-                          >
-                            📍 {c.event_location}
-                          </span>
-                        )}
-                        {c.organizer && (
-                          <span
-                            className={unknownOrganizer(c.organizer) ? 'bg-yellow-100 text-yellow-900 px-1 rounded' : ''}
-                            title={unknownOrganizer(c.organizer) ? '団体マスタに登録がありません。表記が合っているか確かめるか、マスタに登録してください' : ''}
-                          >
-                            🏛 {c.organizer}
-                          </span>
-                        )}
-                        {c.linked_article && (
-                          <span className="text-primary-600 truncate max-w-[20rem]">
-                            🔗 {c.linked_article.title}
-                            {c.linked_article_newsletter_title && c.linked_article.newsletter_id !== c.newsletter_id && `（${c.linked_article_newsletter_title}）`}
-                          </span>
-                        )}
-                      </div>
                     )}
                   </button>
-                  {issuesOf(c).map((iss, n) => (
+                  {issues.map((iss, n) => (
                     <div
                       key={`iss-${n}`}
-                      className={`flex items-center gap-2 text-xs px-4 py-1 pl-[6.75rem] ${iss.severity === 'high' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}
+                      className={`flex items-start gap-2 px-4 py-1 text-sm md:pl-56 ${iss.severity === 'high' ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'}`}
                     >
-                      <AlertTriangle size={12} className="shrink-0" />
-                      <span className="truncate">
+                      <AlertTriangle size={16} className="mt-1 shrink-0" aria-hidden />
+                      <span className="min-w-0 break-words">
                         {iss.from === 'ai' && <span className="font-bold">AIの指摘: </span>}
                         {iss.reason}
                       </span>
                     </div>
                   ))}
                   {dups.map(({ card: d, reason }) => (
-                    <div key={d.id} className="flex items-center gap-2 text-xs bg-amber-50 text-amber-800 px-4 py-1 pl-[6.75rem]">
-                      <AlertTriangle size={12} className="shrink-0" />
-                      <span className="truncate">
-                        {reason === 'title' ? '同じ日に似た予定' : '同じ時刻・同じ主催の予定（同じ予定かもしれません）'}: {d.title}（
-                        {d.newsletter_title ?? '回覧板なし'}）
+                    <div key={d.id} className="flex flex-wrap items-center gap-x-2 bg-amber-50 px-4 text-sm text-amber-900 md:pl-56">
+                      <AlertTriangle size={16} className="shrink-0" aria-hidden />
+                      <span className="min-w-0 flex-1 break-words">
+                        {reason === 'title' ? '同じ日に似た予定' : '同じ時刻・同じ主催の予定'}: {d.title}（{d.newsletter_title ?? '回覧板なし'}）
                       </span>
-                      <button type="button" onClick={() => setComparing([c, d])} className="shrink-0 font-bold text-amber-900 hover:underline">
+                      <Button variant="text" onClick={() => setComparing([c, d])}>
                         見比べる
-                      </button>
+                      </Button>
                     </div>
                   ))}
                 </li>
@@ -420,34 +428,36 @@ export const EventsPanel: React.FC = () => {
 
       {comparing && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onMouseDown={(e) => e.target === e.currentTarget && !merging && setComparing(null)}>
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between p-4 border-b border-slate-200">
-              <h2 className="font-bold text-slate-800">同じ予定かどうか見比べる</h2>
-              <button onClick={() => setComparing(null)} disabled={merging} className="p-1 text-slate-400 hover:text-slate-600">
-                <X size={18} />
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-2 md:px-6">
+              <h2 className="text-xl font-bold text-slate-800">重複の確認</h2>
+              <button
+                type="button"
+                onClick={() => setComparing(null)}
+                disabled={merging}
+                aria-label="閉じる"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100"
+              >
+                <X size={20} aria-hidden />
               </button>
             </div>
             <CompareTable pair={comparing} merging={merging} onKeep={(keep, drop) => merge(keep, drop)} />
-            <div className="px-4 pb-4 text-xs text-slate-500 space-y-1">
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="space-y-2 px-4 pb-4 text-sm text-slate-600 md:px-6 md:pb-6">
+              <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block w-3 h-3 rounded bg-amber-50 border border-amber-300" />
+                  <span className="inline-block h-4 w-4 rounded-md bg-amber-50 border border-amber-300" />
                   中身が食い違う
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block w-3 h-3 rounded bg-rose-50 border border-rose-300" />
+                  <span className="inline-block h-4 w-4 rounded-md bg-rose-50 border border-rose-300" />
                   こちらに無い
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block w-3 h-3 rounded bg-emerald-50 border border-emerald-300" />
+                  <span className="inline-block h-4 w-4 rounded-md bg-emerald-50 border border-emerald-300" />
                   こちらにだけある
                 </span>
               </p>
-              <p>
-                食い違いは、同じ予定でも回覧板によって読み取りがぶれたために起きることがあります。
-                迷ったら、行の📎から元のPDFを見比べてください。
-              </p>
-              <p>残す側の空欄は、削除する側の値で埋めます（タイトル・日付など残す側に値があるものは変えません）。別の予定なら閉じてください。</p>
+              <p>残す側の空欄は削除する側の値で埋め、残す側に値があるものは変えません。</p>
             </div>
           </div>
         </div>
@@ -521,11 +531,11 @@ const CompareTable: React.FC<{
     const missing = differs && !v && !!o;
     return (
       <div
-        className={`px-2 py-1 rounded break-words min-w-0 ${
+        className={`px-2 py-1 rounded-md break-words min-w-0 ${
           conflict ? 'bg-amber-50 text-amber-900 font-bold'
             : onlyHere ? 'bg-emerald-50 text-emerald-800 font-bold'
-            : missing ? 'bg-rose-50/60 text-rose-400'
-            : v ? 'text-slate-800' : 'text-slate-300'
+            : missing ? 'bg-rose-50 text-rose-800'
+            : v ? 'text-slate-800' : 'text-slate-500'
         }`}
       >
         {v || (missing ? '— こちらには無い' : '—')}
@@ -534,12 +544,12 @@ const CompareTable: React.FC<{
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-4">
+    <div className="flex-1 overflow-y-auto p-4 md:p-6">
       {/* 見出し行（どちらが新しい号か） */}
-      <div className="grid grid-cols-[5.5rem_1fr_1fr] gap-x-2 text-xs mb-1">
+      <div className="grid grid-cols-[5.5rem_1fr_1fr] gap-x-2 text-sm mb-1">
         <div />
         {[0, 1].map((i) => (
-          <div key={i} className={`px-2 py-1 rounded font-bold ${newer === i ? 'bg-sky-50 text-sky-700' : 'text-slate-500'}`}>
+          <div key={i} className={`px-2 py-1 rounded-md font-bold break-words min-w-0 ${newer === i ? 'bg-primary-50 text-primary-800' : 'text-slate-700'}`}>
             {pair[i].newsletter_title ?? '回覧板なし'}
             {newer === i && <span className="ml-1 font-normal">（あとの回覧板）</span>}
           </div>
@@ -547,7 +557,7 @@ const CompareTable: React.FC<{
       </div>
 
       {/* 項目ごとに左右を1行で */}
-      <div className="grid grid-cols-[5.5rem_1fr_1fr] gap-x-2 gap-y-0.5 text-xs items-start">
+      <div className="grid grid-cols-[5.5rem_1fr_1fr] gap-x-2 gap-y-1 text-sm items-start">
         {left.map(([k, v]) => {
           if (k === '回覧板') return null; // 見出し行に出したので省く
           const o = rightMap.get(k) ?? null;
@@ -556,7 +566,7 @@ const CompareTable: React.FC<{
           const differs = comparable && (v ?? '') !== (o ?? '');
           return (
             <React.Fragment key={k}>
-              <div className={`px-1 py-1 text-right ${differs ? 'text-slate-600 font-bold' : 'text-slate-400'}`}>{k}</div>
+              <div className={`px-1 py-1 text-right ${differs ? 'text-slate-800 font-bold' : 'text-slate-600'}`}>{k}</div>
               {cell(v, o, comparable)}
               {cell(o, v, comparable)}
             </React.Fragment>
@@ -568,15 +578,10 @@ const CompareTable: React.FC<{
       <div className="grid grid-cols-[5.5rem_1fr_1fr] gap-x-2 mt-4">
         <div />
         {[0, 1].map((i) => (
-          <button
-            key={i}
-            onClick={() => onKeep(pair[i], pair[1 - i])}
-            disabled={merging}
-            className="px-3 py-2 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-lg disabled:opacity-40 flex items-center justify-center gap-1"
-          >
-            {merging && <Loader2 size={14} className="animate-spin" />}
+          // 2 つは同じ重さの選択なので、どちらも副ボタン（4-2）
+          <Button key={i} variant="secondary" onClick={() => onKeep(pair[i], pair[1 - i])} busy={merging}>
             {i === 0 ? '左を残す' : '右を残す'}
-          </button>
+          </Button>
         ))}
       </div>
     </div>

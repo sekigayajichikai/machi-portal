@@ -9,6 +9,7 @@
  * イベント抽出・並び順）をチェックリストとして展開表示する。
  */
 
+import { panelClass, btnClass } from '@/components/ui/kit';
 import React, { useEffect, useState } from 'react';
 import { getNewsletters, getArticlesByNewsletterId, getEventCards, getDriveImportsByNewsletterId, type DriveImport } from '@cc-saas/shared';
 import { Newsletter, Article } from '@cc-saas/shared/types';
@@ -87,7 +88,7 @@ function judge(newsletters: NewsletterWithCount[], focusId?: string | null): Gui
     return {
       step: 0,
       message: 'まだ回覧板がありません。まずは今月の回覧板を作りましょう。',
-      actionLabel: '回覧板を作る',
+      actionLabel: '回覧板を追加',
       targetId: null,
     };
   }
@@ -96,7 +97,7 @@ function judge(newsletters: NewsletterWithCount[], focusId?: string | null): Gui
     return {
       step: 5,
       message: `「${published.title}」は公開中です。次の回覧板の時期になったら「回覧板を作る」から始めましょう。`,
-      actionLabel: '次の回覧板を作る',
+      actionLabel: '次の号を追加',
       targetId: null,
     };
   }
@@ -106,7 +107,7 @@ function judge(newsletters: NewsletterWithCount[], focusId?: string | null): Gui
     return {
       step: 1,
       message: `「${d.title}」にまだ記事がありません。PDFを追加して記事を作りましょう。`,
-      actionLabel: '開いて続きをやる',
+      actionLabel: '続きを開く',
       targetId: d.id,
     };
   }
@@ -116,28 +117,28 @@ function judge(newsletters: NewsletterWithCount[], focusId?: string | null): Gui
       return {
         step: 3,
         message: `「${d.title}」は担当者の確認待ちです。まだリンクを送っていなければ、回覧板を開いて「確認リンクを表示」からコピーして送ってください。`,
-        actionLabel: '開いて確認リンクを見る',
+        actionLabel: '確認リンクを開く',
         targetId: d.id,
       };
     case 'approved':
       return {
         step: 4,
         message: `「${d.title}」は承認済みです！「公開する」ボタンを押せば住民に公開されます。`,
-        actionLabel: '開いて公開する',
+        actionLabel: '公開へ進む',
         targetId: d.id,
       };
     case 'changes_requested':
       return {
         step: 2,
         message: `「${d.title}」に修正依頼が届いています。内容を直して、もう一度確認を依頼しましょう。`,
-        actionLabel: '開いて修正する',
+        actionLabel: '修正を開く',
         targetId: d.id,
       };
     default:
       return {
         step: 2,
         message: `「${d.title}」の内容づくり中です。記事・写真・予定などをそろえて、「確認を依頼」で担当者に見てもらいましょう。`,
-        actionLabel: '開いて続きをやる',
+        actionLabel: '続きを開く',
         targetId: d.id,
       };
   }
@@ -283,28 +284,28 @@ export const MonthlyGuide: React.FC<MonthlyGuideProps> = ({ onCreateNew, onOpenN
   const allDone = guide.step === 5;
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5">
+    <div className={panelClass}>
       {/* ステップ */}
-      <div className="flex items-center gap-1 sm:gap-2 mb-3 overflow-x-auto">
+      <div className="relative mb-4 flex items-center gap-2 overflow-x-auto">
         {STEPS.map((label, i) => {
           const done = allDone || i < currentIdx;
           const current = !allDone && i === currentIdx;
           return (
             <React.Fragment key={label}>
-              {i > 0 && <div className={`h-0.5 w-3 sm:w-6 shrink-0 ${done || current ? 'bg-primary-400' : 'bg-slate-200'}`} />}
-              <div className="flex items-center gap-1.5 shrink-0">
+              {i > 0 && <div className={`h-0.5 w-4 md:w-6 shrink-0 ${done || current ? 'bg-primary-400' : 'bg-slate-200'}`} />}
+              <div className="flex items-center gap-2 shrink-0">
                 <div
-                  className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
+                  className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold ${
                     done
                       ? 'bg-green-500 text-white'
                       : current
                       ? 'bg-primary-600 text-white ring-4 ring-primary-100'
-                      : 'bg-slate-100 text-slate-400'
+                      : 'bg-slate-100 text-slate-600'
                   }`}
                 >
                   {done ? <Check size={14} /> : i + 1}
                 </div>
-                <span className={`text-xs sm:text-sm ${current ? 'font-bold text-slate-800' : done ? 'text-slate-600' : 'text-slate-400'}`}>
+                <span className={`text-sm ${current ? 'font-bold text-slate-800' : 'text-slate-600'}`}>
                   {label}
                 </span>
               </div>
@@ -315,38 +316,38 @@ export const MonthlyGuide: React.FC<MonthlyGuideProps> = ({ onCreateNew, onOpenN
       </div>
 
       {/* 案内とアクション */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <p className="text-sm text-slate-700 flex-1">{guide.message}</p>
+      <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-4">
+        <p className="flex-1 text-base text-slate-700">{guide.message}</p>
         {guide.actionLabel && (
           <button
             onClick={() => (guide.targetId ? onOpenNewsletter(guide.targetId) : onCreateNew())}
-            className="shrink-0 flex items-center justify-center gap-1.5 px-4 py-2 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 transition"
+            className={btnClass('secondary', 'shrink-0')}
           >
             {guide.actionLabel}
-            <ArrowRight size={16} />
+            <ArrowRight size={16} aria-hidden />
           </button>
         )}
       </div>
 
       {/* 内容づくりチェックリスト */}
       {checklist && (
-        <div className="mt-4 pt-3 border-t border-slate-100 flex flex-col gap-y-1.5">
+        <div className="mt-4 flex flex-col gap-y-2 border-t border-slate-200 pt-4">
           {checklist.map((item) => (
             <div
               key={item.label}
-              className={`flex items-start gap-2 ${item.indent ? 'ml-3 pl-4 border-l border-slate-200' : ''}`}
+              className={`flex items-start gap-2 ${item.indent ? 'ml-4 pl-4 border-l border-slate-200' : ''}`}
             >
               {item.indent && (
-                <span className="text-slate-300 text-xs mt-0.5 -ml-4 mr-0.5 select-none">└</span>
+                <span className="-ml-4 select-none text-sm text-slate-400" aria-hidden>└</span>
               )}
               <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${CHECK_BG[item.state]}`}>
                 {CHECK_ICONS[item.state]}
               </div>
               <div className="min-w-0">
-                <p className={`text-sm ${item.state === 'warn' ? 'font-bold text-amber-700' : item.state === 'done' ? 'text-slate-700' : 'text-slate-600'}`}>
+                <p className={`text-base ${item.state === 'warn' ? 'font-bold text-amber-800' : 'text-slate-700'}`}>
                   {item.label}
                 </p>
-                <p className="text-xs text-slate-400">{item.hint}</p>
+                <p className="text-sm text-slate-600">{item.hint}</p>
               </div>
             </div>
           ))}
