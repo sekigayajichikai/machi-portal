@@ -15,6 +15,8 @@ export interface LineTestRecipient {
   name: string;
   /** LINE のユーザーID（U + 32桁の16進） */
   line_user_id: string;
+  /** 管理者（「管理者に送る」「管理者だけに反映」の宛先。2026-12-06。列が無い古いDBでは undefined） */
+  is_admin?: boolean;
   created_at: string;
 }
 
@@ -83,6 +85,23 @@ export async function addLineTestRecipient(name: string, lineUserId: string): Pr
     );
   }
   return data as LineTestRecipient;
+}
+
+/**
+ * 管理者の印を付ける・外す（2026-12-06）。Edge Function（line-broadcast / line-richmenu）が送るたびにこの印を読むので、
+ * Supabase の Secret を書き換えなくても宛先が変わる
+ */
+export async function setLineRecipientAdmin(id: string, isAdmin: boolean): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase未接続です。');
+  const { error } = await supabase.from('line_test_recipients').update({ is_admin: isAdmin }).eq('id', id);
+  if (error) {
+    throw new Error(
+      /is_admin|does not exist|schema cache/.test(error.message)
+        ? '管理者の列がまだありません（sql/migrations/2026-12-06-line-test-recipients-admin.sql を SQL Editor で実行してください）'
+        : `変えられませんでした: ${error.message}`
+    );
+  }
 }
 
 /** 送り先を削除する */

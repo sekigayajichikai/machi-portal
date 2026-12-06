@@ -9,7 +9,9 @@
  *
  * 個人（U…）のほか、グループ（C…）・複数人トーク（R…）も登録できる。
  * メッセージはどれにも送れるが、リッチメニューを出せるのは個人だけ（リッチメニューの一覧には個人しか出ない）。
- * テーブル: sql/migrations/2026-11-08-line-test-recipients.sql ／ 読み書き: lineTestRecipientService
+ * 個人には「管理者」の印を付けられる（2026-12-06）。「管理者に送る」「管理者だけに反映」の宛先になる
+ * （Edge Function が送るたびに読む。Supabase の Secret LINE_ADMIN_USER_IDS は、印が1人も無いときの予備）。
+ * テーブル: sql/migrations/2026-11-08-line-test-recipients.sql（管理者の列は 2026-12-06-line-test-recipients-admin.sql）／ 読み書き: lineTestRecipientService
  */
 
 import React, { useEffect, useState } from 'react';
@@ -17,6 +19,7 @@ import {
   listLineTestRecipients,
   addLineTestRecipient,
   deleteLineTestRecipient,
+  setLineRecipientAdmin,
   listLineGroups,
   isLineRecipientId,
   lineRecipientKind,
@@ -63,6 +66,18 @@ export const TestRecipientsPanel: React.FC<{ onChanged?: () => void }> = ({ onCh
       setBusy(false);
     }
   };
+  const toggleAdmin = async (r: LineTestRecipient) => {
+    setBusy(true);
+    try {
+      await setLineRecipientAdmin(r.id, !r.is_admin);
+      await load();
+      onChanged?.();
+    } catch (e) {
+      showError(e instanceof Error ? e.message : '変えられませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
   const remove = async (r: LineTestRecipient) => {
     const ok = await appConfirm({ title: `「${r.name}」をテストの相手から消しますか？`, message: 'LINE の友だち登録には影響しません。また登録すれば戻せます。', confirmLabel: '消す', danger: true });
     if (!ok) return;
@@ -82,7 +97,7 @@ export const TestRecipientsPanel: React.FC<{ onChanged?: () => void }> = ({ onCh
   return (
     <div className="space-y-3 text-sm text-slate-600">
       <p className="text-xs">
-        送る前・反映する前に、決めた相手にだけ試すための一覧です。週次配信・回覧板のお知らせの「この人に送る」と、リッチメニューの「この人だけに反映」で選べます。どのパソコンからでも同じ一覧です。
+        送る前・反映する前に、決めた相手にだけ試すための一覧です。週次配信・回覧板のお知らせの「この人に送る」と、リッチメニューの「この人だけに反映」で選べます。どのパソコンからでも同じ一覧です。「管理者」に印を付けた人には、「管理者に送る」「管理者だけに反映」で届きます。
       </p>
       <p className="text-xs">
         自分の ID（U で始まる33文字）は、名簿の LINE ID の欄か、LINE Developers の「あなたのユーザーID」で確認できます。グループ（C で始まる）は、公式LINEをそのグループに招待すると、下の「参加中のグループ」に出ます。
@@ -104,7 +119,9 @@ export const TestRecipientsPanel: React.FC<{ onChanged?: () => void }> = ({ onCh
       </div>
 
       <div>
-        <p className="text-xs font-bold text-slate-600">登録済み（{recipients.length}）</p>
+        <p className="text-xs font-bold text-slate-600">
+          登録済み（{recipients.length}）・管理者 {recipients.filter((r) => r.is_admin).length}人
+        </p>
         {recipients.length === 0 ? (
           <p className="text-xs text-slate-500">まだありません。</p>
         ) : (
@@ -118,7 +135,13 @@ export const TestRecipientsPanel: React.FC<{ onChanged?: () => void }> = ({ onCh
                   <span className="font-mono text-xs text-slate-500">
                     {r.line_user_id.slice(0, 6)}…{r.line_user_id.slice(-4)}
                   </span>
-                  <button onClick={() => remove(r)} disabled={busy} className="ml-auto text-xs text-slate-500 hover:text-red-600 underline disabled:opacity-40">
+                  {kind === 'user' && (
+                    <label className="ml-auto flex items-center gap-1 text-xs text-slate-600 cursor-pointer">
+                      <input type="checkbox" checked={!!r.is_admin} onChange={() => toggleAdmin(r)} disabled={busy} />
+                      管理者
+                    </label>
+                  )}
+                  <button onClick={() => remove(r)} disabled={busy} className={`${kind === 'user' ? '' : 'ml-auto '}text-xs text-slate-500 hover:text-red-600 underline disabled:opacity-40`}>
                     消す
                   </button>
                 </li>

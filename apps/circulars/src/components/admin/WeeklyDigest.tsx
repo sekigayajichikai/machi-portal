@@ -911,7 +911,7 @@ export const WeeklyDigest: React.FC = () => {
         mode === 'validate' ? '形式チェックOK。LINE に送れる内容です'
         : mode === 'test' ? 'テスト送信しました（開発者用）。届いたLINEで見た目を確認してください'
         : mode === 'user' ? '入れたIDの人に送りました（＜テスト配信＞付き）'
-        : mode === 'admins' ? '管理者に送りました。各自のLINEで見た目を確認してもらってください'
+        : mode === 'admins' ? `管理者${result.recipients ? `${result.recipients}人` : ''}に送りました。各自のLINEで見た目を確認してもらってください`
         : '友だち全員に配信しました';
       setSendNote(`✅ ${label}（${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}）`);
       showToast(label);
