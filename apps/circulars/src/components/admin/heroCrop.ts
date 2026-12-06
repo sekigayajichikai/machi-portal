@@ -1,5 +1,5 @@
 /**
- * 一押しカードの画像（チラシPDFの1ページ目、または記事の写真）から、カード用の枠を切り出す
+ * 一押しカードの画像（チラシPDFのページ（既定は1ページ目）、または記事の写真）から、カード用の枠を切り出す
  *
  * crop = { x, y, scale, aspect }
  *   aspect … 枠の形。画面で選べるのは '210:297'（縦長A4。ページ全面）と「自由」の2つ（2026-11-08 に絞った）。
@@ -9,6 +9,8 @@
  *            '1:1' / '4:3' / '16:9' / '297:210' は以前の選択肢。保存済みのカードのために計算だけ残す（画面には、その値が保存されているときだけ出す）
  *   scale  … 拡大率（1 = 枠が元画像に収まる最大、3 = その1/3 を拡大。自由な形のときは 6 まで）
  *   x, y   … 枠の位置（0 = 左端/上端、1 = 右端/下端。動かせる範囲に対する割合）
+ *   page   … PDF の何ページ目を使うか（1 始まり。無ければ 1ページ目。2026-12-06 追加。会報の裏面などを載せるため）。
+ *            画面では HeroCrop とは別に持ち、保存のときだけ hero_crop に入れる（withPage / heroPageOf）。列を増やさずに済むように
  */
 
 import { PDFJS_DOC_OPTIONS } from '@/lib/pdfConfig';
@@ -34,6 +36,20 @@ export interface HeroCrop {
   y: number;
   scale: number;
   aspect?: CropAspect;
+  /** PDF の何ページ目か（1 始まり）。保存値にだけ入る。normalizeCrop は落とすので heroPageOf で読む */
+  page?: number;
+}
+
+/** 保存された hero_crop から、使う PDF のページ（1 始まり）を読む。無い・おかしい値は 1 */
+export function heroPageOf(c: unknown): number {
+  const p = c && typeof c === 'object' ? Number((c as { page?: unknown }).page) : NaN;
+  return Number.isInteger(p) && p >= 1 ? p : 1;
+}
+
+/** 保存する切り抜きにページを入れる。1ページ目なら入れない（以前の保存値と同じ形のまま） */
+export function withPage(crop: HeroCrop, page: number): HeroCrop {
+  const { page: _drop, ...rest } = crop;
+  return Number.isInteger(page) && page > 1 ? { ...rest, page } : rest;
 }
 
 export const DEFAULT_CROP: HeroCrop = { x: 0, y: 0, scale: 1 };
@@ -185,23 +201,37 @@ export function drawCropped(src: HTMLCanvasElement | HTMLImageElement, crop: Her
   return c;
 }
 
-/** PDFの1ページ目を canvas に描いたもの（URLごとにキャッシュ。週次配信と予定の編集ダイアログで共有） */
+/** PDFのページを canvas に描いたもの（URL とページごとにキャッシュ。週次配信と予定の編集ダイアログで共有） */
 const flyerCache = new Map<string, HTMLCanvasElement>();
-/** 読み込み中の Promise（同じPDFを同時に2回描かないため。開発モードの二重実行やメモリ節約） */
+/** 読み込み中の Promise（同じページを同時に2回描かないため。開発モードの二重実行やメモリ節約） */
 const flyerInflight = new Map<string, Promise<HTMLCanvasElement>>();
+/** PDF のページ数（URL ごと。一度描いたら分かる。ページの選択肢に使う） */
+const pageCounts = new Map<string, number>();
 
-/** PDF 1ページ目を最大 1400px の canvas にレンダリングする（PdfThumbnail と同じ pdf.js 設定） */
-export function renderPdfFirstPage(url: string): Promise<HTMLCanvasElement> {
-  const cached = flyerCache.get(url);
+/** 描いたことのある PDF のページ数。まだ描いていなければ undefined */
+export const pdfPageCount = (url: string): number | undefined => pageCounts.get(url);
+
+/** PDF の指定ページ（1 始まり。ページ数を超えたら最後のページ）を最大 1400px の canvas にレンダリングする（PdfThumbnail と同じ pdf.js 設定） */
+export function renderPdfPageForCard(url: string, pageNo = 1): Promise<HTMLCanvasElement> {
+  const key = `${pageNo}#${url}`;
+  const cached = flyerCache.get(key);
   if (cached) return Promise.resolve(cached);
-  const inflight = flyerInflight.get(url);
+  const inflight = flyerInflight.get(key);
   if (inflight) return inflight;
-  const p = renderPdfFirstPageUncached(url).finally(() => flyerInflight.delete(url));
-  flyerInflight.set(url, p);
+  const p = renderPdfPageUncached(url, pageNo)
+    .then((c) => {
+      flyerCache.set(key, c);
+      return c;
+    })
+    .finally(() => flyerInflight.delete(key));
+  flyerInflight.set(key, p);
   return p;
 }
 
-async function renderPdfFirstPageUncached(url: string): Promise<HTMLCanvasElement> {
+/** PDF 1ページ目（以前からの呼び名） */
+export const renderPdfFirstPage = (url: string) => renderPdfPageForCard(url, 1);
+
+async function renderPdfPageUncached(url: string, pageNo: number): Promise<HTMLCanvasElement> {
   const pdfjsLib = await import('pdfjs-dist');
   const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
   pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -209,7 +239,8 @@ async function renderPdfFirstPageUncached(url: string): Promise<HTMLCanvasElemen
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const doc = await pdfjsLib.getDocument({ data: await res.arrayBuffer(), ...PDFJS_DOC_OPTIONS }).promise;
   try {
-    const page = await doc.getPage(1);
+    pageCounts.set(url, doc.numPages);
+    const page = await doc.getPage(Math.min(Math.max(1, Math.floor(pageNo) || 1), doc.numPages));
     const base = page.getViewport({ scale: 1 });
     const scale = 1400 / Math.max(base.width, base.height);
     const viewport = page.getViewport({ scale });
@@ -221,7 +252,6 @@ async function renderPdfFirstPageUncached(url: string): Promise<HTMLCanvasElemen
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
-    flyerCache.set(url, canvas);
     return canvas;
   } finally {
     doc.destroy();
