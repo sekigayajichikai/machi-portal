@@ -91,7 +91,8 @@ import { FlexPreview } from './FlexPreview';
 import { TestRecipientsButton } from './TestRecipients';
 import { CropEditor } from './CropEditor';
 import { EventCardEditDialog } from './EventCardEditDialog';
-import { type HeroCrop, type CropAspect, normalizeCrop, resolveCrop, drawCropped, loadImageCanvas, renderPdfFirstPage, cropFromBox, canvasToJpegBase64 } from './heroCrop';
+import { type HeroCrop, type CropAspect, normalizeCrop, resolveCrop, drawCropped, loadImageCanvas, renderPdfPageForCard, pdfPageCount, heroPageOf, withPage, cropFromBox, canvasToJpegBase64 } from './heroCrop';
+import { PdfPagePicker } from './PdfPagePicker';
 
 const REPORT_NEWSLETTER_TITLE = '関ヶ谷レポート';
 // ---------------------------------------------------------------------------
@@ -182,6 +183,9 @@ export const WeeklyDigest: React.FC = () => {
   const draftIdRef = useRef<string | null>(null);
   /** 一押しごとの画像の切り出し（予定ID → {x,y,scale}）。初期値は予定カードの hero_crop（無ければ旧 hero_crop_y） */
   const [crops, setCrops] = useState<Record<string, HeroCrop>>({});
+  /** 一押しごとの、カード画像に使う PDF のページ（予定ID → 1 始まり）。無ければ保存値（hero_crop.page）。2026-12-06 */
+  const [pages, setPages] = useState<Record<string, number>>({});
+  const topicPage = (t: PublicEventCard) => pages[t.id] ?? heroPageOf(t.hero_crop);
   /**
    * 一押しごとの画像の元（予定ID → pdf / photo / newsletter_pdf。null は自動）。初期値は予定カードの hero_source。
    * 「詳しく見る」のリンク先とは別。「切り抜きを保存」で切り出しと一緒に予定カードへ保存する
@@ -688,7 +692,9 @@ export const WeeklyDigest: React.FC = () => {
   const saveCrop = async (topic: PublicEventCard) => {
     // 枠の形が未指定なら、いま表示している既定（元画像の向きで決めたもの）を確定して保存する
     const flyer = flyers[topic.id];
-    const crop = flyer ? resolveCrop(normalizeCrop(crops[topic.id])) : normalizeCrop(crops[topic.id]);
+    const base = flyer ? resolveCrop(normalizeCrop(crops[topic.id])) : normalizeCrop(crops[topic.id]);
+    // ページは PDF のときだけ意味がある（記事の写真なら 1 ＝入れない）
+    const crop = withPage(base, topicImageSource(topic, imageKinds[topic.id])?.kind === 'pdf' ? topicPage(topic) : 1);
     const heroSource = imageKinds[topic.id] ?? null;
     setSavingCrop(topic.id);
     try {
@@ -740,6 +746,14 @@ export const WeeklyDigest: React.FC = () => {
     if (topicImageKind(topic, imageKinds[topic.id]) === kind) return;
     setImageKinds((prev) => ({ ...prev, [topic.id]: kind }));
     setCrops((prev) => ({ ...prev, [topic.id]: normalizeCrop(undefined) }));
+    setPages((prev) => ({ ...prev, [topic.id]: 1 }));
+    retryFlyer(topic.id);
+  };
+  /** PDF のページを切り替える。切り抜きは前のページに合わせたものなので既定に戻し、画像を読み直す（保存は「切り抜きを保存」） */
+  const changePage = (topic: PublicEventCard, page: number) => {
+    if (topicPage(topic) === page) return;
+    setPages((prev) => ({ ...prev, [topic.id]: page }));
+    setCrops((prev) => ({ ...prev, [topic.id]: normalizeCrop(undefined) }));
     retryFlyer(topic.id);
   };
 
@@ -754,7 +768,7 @@ export const WeeklyDigest: React.FC = () => {
         continue;
       }
       setFlyerStates((prev) => ({ ...prev, [t.id]: 'loading' }));
-      (src.kind === 'pdf' ? renderPdfFirstPage(src.url) : loadImageCanvas(src.url))
+      (src.kind === 'pdf' ? renderPdfPageForCard(src.url, topicPage(t)) : loadImageCanvas(src.url))
         .then((c) => {
           setFlyers((prev) => ({ ...prev, [t.id]: c }));
           setFlyerStates((prev) => ({ ...prev, [t.id]: 'idle' }));
@@ -1381,8 +1395,10 @@ export const WeeklyDigest: React.FC = () => {
               const imageKindDirty = topicImageKind(t) !== currentImageKind;
               const savedCrop = normalizeCrop(t.hero_crop, t.hero_crop_y);
               const curCrop = normalizeCrop(crops[t.id]);
+              const page = imgSrc?.kind === 'pdf' ? topicPage(t) : 1;
+              const pageDirty = imgSrc?.kind === 'pdf' && page !== heroPageOf(t.hero_crop);
               const cropDirty =
-                imageKindDirty || curCrop.x !== savedCrop.x || curCrop.y !== savedCrop.y || curCrop.scale !== savedCrop.scale || (curCrop.aspect ?? null) !== (savedCrop.aspect ?? null);
+                imageKindDirty || pageDirty || curCrop.x !== savedCrop.x || curCrop.y !== savedCrop.y || curCrop.scale !== savedCrop.scale || (curCrop.aspect ?? null) !== (savedCrop.aspect ?? null);
               return (
                 <div key={t.id} className={`mt-3 rounded-lg border px-3 py-2 ${t.description ? 'border-slate-200 bg-slate-50' : 'border-amber-200 bg-amber-50'}`}>
                   <div className="flex items-center justify-between gap-2 mb-1">
@@ -1522,10 +1538,13 @@ export const WeeklyDigest: React.FC = () => {
                         切り抜き
                         {imgSrc && (
                           <span className="ml-2 font-normal text-slate-600">
-                            {imgSrc.kind === 'photo' ? '（記事の写真）' : imgSrc.fallback ? '（出典の回覧板の先頭PDF・代用）' : '（チラシPDFの1ページ目）'}
+                            {imgSrc.kind === 'photo' ? '（記事の写真）' : imgSrc.fallback ? `（出典の回覧板の先頭PDFの${page}ページ目・代用）` : `（チラシPDFの${page}ページ目）`}
                           </span>
                         )}
                       </p>
+                      {imgSrc?.kind === 'pdf' && (
+                        <PdfPagePicker count={pdfPageCount(imgSrc.url)} value={page} onChange={(p) => changePage(t, p)} disabled={flyerStates[t.id] === 'loading'} />
+                      )}
                       {flyerStates[t.id] === 'loading' ? (
                         <p className="text-slate-600 flex items-center gap-1"><Loader2 size={12} className="animate-spin" /> 画像を読み込み中…</p>
                       ) : !flyer ? (

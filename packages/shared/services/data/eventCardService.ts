@@ -40,7 +40,7 @@ export interface EventCard {
   /** 一押しカードに載せるチラシ画像の切り出し位置（0=上端〜1=下端。横長チラシなら左〜右）。null は上端（旧。hero_crop に置き換え） */
   hero_crop_y?: number | null;
   /** 一押しカードの画像の切り出し（x,y: 0〜1 の位置、scale: 拡大率 1〜3）。null は上端・等倍 */
-  hero_crop?: { x: number; y: number; scale: number } | null;
+  hero_crop?: { x: number; y: number; scale: number; page?: number } | null;
   /**
    * 一押しカードに載せる画像の元を人が選んだもの。
    * 'pdf'=由来PDF（チラシ）の1ページ目 / 'photo'=リンク記事の写真 / 'newsletter_pdf'=出典号の先頭PDF。

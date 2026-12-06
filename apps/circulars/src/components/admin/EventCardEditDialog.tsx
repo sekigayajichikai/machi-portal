@@ -33,7 +33,8 @@ import { showError, showToast, appConfirm } from '@/components/ui/feedback';
 import { OrganizerSelect, CATEGORY_KEYS, CATEGORY_META, KIND_KEYS, KIND_META } from './EventCandidateDialog';
 import { ArticleLinkPicker } from './ArticleLinkPicker';
 import { CropEditor } from './CropEditor';
-import { type HeroCrop, DEFAULT_CROP, normalizeCrop, resolveCrop, loadImageCanvas, renderPdfFirstPage, cropFromBox, canvasToJpegBase64 } from './heroCrop';
+import { type HeroCrop, DEFAULT_CROP, normalizeCrop, resolveCrop, loadImageCanvas, renderPdfPageForCard, pdfPageCount, heroPageOf, withPage, cropFromBox, canvasToJpegBase64 } from './heroCrop';
+import { PdfPagePicker } from './PdfPagePicker';
 import { inspectPdf, type PdfInfo } from './pdfInspect';
 import { PdfPagePeek } from './PdfPagePeek';
 import { topicImageSource, topicImageKind, availableImageKinds, IMAGE_KINDS, IMAGE_KIND_LABEL, type ImageKind } from './weeklyDigestCore';
@@ -133,6 +134,8 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
   /** 画像の切り出し: 元画像（押したときだけ読み込む。PDFの描画は重いので開いた瞬間には読まない） */
   const [cropSource, setCropSource] = useState<HTMLCanvasElement | null>(null);
   const [cropState, setCropState] = useState<'idle' | 'loading' | 'error'>('idle');
+  /** カード画像に使う PDF のページ（1 始まり）。null は保存値（hero_crop.page）のまま。2026-12-06 */
+  const [heroPage, setHeroPage] = useState<number | null>(null);
   /** AI で紙面の中の記事の場所を探している最中か */
   const [locating, setLocating] = useState(false);
   const locateOnPage = async () => {
@@ -293,7 +296,10 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
   const savedCrop = card ? normalizeCrop(card.hero_crop, card.hero_crop_y) : null;
   const cropDirty =
     !!crop && !!savedCrop && (crop.x !== savedCrop.x || crop.y !== savedCrop.y || crop.scale !== savedCrop.scale || (crop.aspect ?? null) !== (savedCrop.aspect ?? null));
-  const dirty = Object.keys(changes).length > 0 || cropDirty;
+  const savedPage = heroPageOf(card?.hero_crop);
+  const page = heroPage ?? savedPage;
+  const pageDirty = heroPage !== null && heroPage !== savedPage;
+  const dirty = Object.keys(changes).length > 0 || cropDirty || pageDirty;
 
   const close = async () => {
     if (dirty && !(await appConfirm({ title: '保存していない変更があります。閉じますか？', confirmLabel: '保存せずに閉じる', danger: true }))) return;
@@ -311,8 +317,9 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
       if ('organizer' in updates) {
         updates.organizer = resolveOrganizerName(updates.organizer ?? null, orgs);
       }
-      if (cropDirty && crop && cropSource) {
-        const c = resolveCrop(crop);
+      if ((cropDirty || pageDirty) && crop && cropSource) {
+        // ページは PDF のときだけ意味がある（記事の写真なら入れない）
+        const c = withPage(resolveCrop(crop), imgSrc?.kind === 'pdf' ? page : 1);
         updates.hero_crop = c;
         updates.hero_crop_y = c.y;
       } else if ('hero_source' in updates) {
@@ -420,14 +427,19 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
     setCropSource(null);
     setCrop(null);
     setCropState('idle');
+    setHeroPage(1);
   };
-  const loadCropSource = async () => {
+  /**
+   * 切り抜きの元画像を読み込む。pageNo を渡したとき（ページの切り替え）は、切り抜きを既定に戻す
+   * （保存済みの切り抜きは保存済みのページに合わせたものなので）
+   */
+  const loadCropSource = async (pageNo?: number) => {
     if (!imgSrc || !card) return;
     setCropState('loading');
     try {
-      const canvas = await (imgSrc.kind === 'pdf' ? renderPdfFirstPage(imgSrc.url) : loadImageCanvas(imgSrc.url));
+      const canvas = await (imgSrc.kind === 'pdf' ? renderPdfPageForCard(imgSrc.url, pageNo ?? page) : loadImageCanvas(imgSrc.url));
       setCropSource(canvas);
-      setCrop(normalizeCrop(card.hero_crop, card.hero_crop_y));
+      setCrop(pageNo === undefined ? normalizeCrop(card.hero_crop, card.hero_crop_y) : normalizeCrop(undefined));
       setCropState('idle');
     } catch (e) {
       console.error('切り出し画像の読み込みエラー:', e);
@@ -747,10 +759,21 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
                 切り抜き
                 {imgSrc && (
                   <span className="ml-1 font-normal text-slate-400">
-                    {imgSrc.kind === 'photo' ? '（記事の写真）' : imgSrc.fallback ? '（回覧板の先頭PDF・代用）' : '（チラシPDFの1ページ目）'}
+                    {imgSrc.kind === 'photo' ? '（記事の写真）' : imgSrc.fallback ? `（回覧板の先頭PDFの${page}ページ目・代用）` : `（チラシPDFの${page}ページ目）`}
                   </span>
                 )}
               </label>
+              {imgSrc?.kind === 'pdf' && cropSource && (
+                <PdfPagePicker
+                  count={pdfPageCount(imgSrc.url)}
+                  value={page}
+                  onChange={(p) => {
+                    setHeroPage(p);
+                    loadCropSource(p);
+                  }}
+                  disabled={cropState === 'loading'}
+                />
+              )}
               {!imgSrc ? (
                 <p className="text-xs text-slate-400">チラシPDFも記事の写真も無いので、カードは文字だけになります。</p>
               ) : cropSource && crop ? (
@@ -772,7 +795,7 @@ export const EventCardEditDialog: React.FC<EventCardEditDialogProps> = ({ cardId
                 <div className="text-xs text-slate-500">
                   <button
                     type="button"
-                    onClick={loadCropSource}
+                    onClick={() => loadCropSource()}
                     disabled={cropState === 'loading'}
                     className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1"
                   >
