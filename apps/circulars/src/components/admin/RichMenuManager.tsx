@@ -468,58 +468,6 @@ export const RichMenuManager: React.FC = () => {
     }
   };
 
-  /** LINE に登録（作成 → 画像 → エイリアス）。既に登録済みなら古いものを消して作り直す */
-  const registerToLine = async (): Promise<SavedRichMenu> => {
-    setBusy('register');
-    try {
-      // 動きが空のボタンが無いかは、保存や LINE への送信より先に確かめる（あればここでエラーになる）
-      const menu = buildRichMenuObject(def);
-      const row = await save(false);
-      const created = await richMenuApi<{ richMenuId: string }>('create', { menu });
-      const richMenuId = created.line.richMenuId;
-      const blob = await imageBlob();
-      await richMenuApi('upload_image', { richMenuId, contentType: blob.type, base64: await blobToBase64(blob) });
-      // タブ付きなら自分のエイリアス、そうでなければ役割の決まったエイリアス（登録促進＝menu-touroku）をこの richMenuId に向ける
-      const alias = def.tabs ? def.tabs.aliases[def.tabs.position] : (ROLE_ALIASES[role] ?? null);
-      if (alias) await richMenuApi('alias_set', { aliasId: alias, richMenuId });
-      // 前に登録したものが既定だったら既定も付け替え、古いメニューは削除
-      const old = row.line_rich_menu_id;
-      if (old && old !== richMenuId) {
-        if (defaultId === old) await richMenuApi('set_default', { richMenuId });
-        await richMenuApi('delete', { richMenuId: old }).catch(() => undefined);
-      }
-      // 登録した内容の署名を残し、以後「LINE は古いまま」かどうかを画面で見分ける
-      const registeredDef: RichMenuDef = { ...def, role, registeredSig: menuSignature(def) };
-      const updated = await saveRichMenu({ id: row.id, name: def.name, definition: registeredDef, image_url: row.image_url, line_rich_menu_id: richMenuId, alias_id: alias });
-      setCurrent(updated);
-      setDef(registeredDef);
-      setBaseline(JSON.stringify(registeredDef));
-      // 連結: 同じ中身を使うメニューも、同じ中身で LINE に反映する
-      await syncLinkedAdminSafe(role, registeredDef, true);
-      await Promise.all([loadSaved(), loadLine()]);
-      showToast(linkedRolesOf(role).length ? 'LINE に登録しました（同じ中身を使うメニューも反映しました）。「この人だけに反映」で実機を確認してください' : 'LINE に登録しました。「この人だけに反映」で実機を確認してください');
-      return updated;
-    } catch (e: any) {
-      showError(e?.message ?? 'LINE への登録に失敗しました');
-      throw e;
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  /** ❶ の「保存して LINE に反映」: この中身を使っているメニュー全部を作り直す。住民のメニューが変わるので、押す前に確かめる */
-  const registerContent = async () => {
-    const targets = [role, ...linkedRolesOf(role)].map((r) => allRoles.find((x) => x.key === r)).filter(Boolean) as Array<{ key: MenuRole; group: string; label: string }>;
-    const lines = targets.map((t) => `・${GROUP_TAGS[t.group]?.name ?? ''} › ${t.label}`).join('\n');
-    const ok = await appConfirm({
-      title: `${targets.length} 枚のメニューを LINE に反映します`,
-      message: `保存して、この中身を使っているメニューを作り直します。\n${lines}\n\n反映すると、これらのメニューが出ている人の LINE がすぐ新しい内容に変わります。`,
-      confirmLabel: '保存して反映する',
-    });
-    if (!ok) return;
-    await registerToLine().catch(() => undefined);
-  };
-
   /** 1枚を LINE に作り直す（作成 → 画像 → エイリアス → 既定の付け替え → 古いメニューを削除 → 署名を保存）。戻り値は前の richMenuId */
   const registerOne = async (r: MenuRole, d0: RichMenuDef, blob: Blob | null, rows: SavedRichMenu[]): Promise<{ old: string | null; richMenuId: string }> => {
     const row = rows.find((m) => roleOf(m) === r) ?? null;
@@ -551,48 +499,102 @@ export const RichMenuManager: React.FC = () => {
     return { old, richMenuId };
   };
 
+  /** 一覧に出す名前（中身の名前。「ホーム」「マイメニュー」など） */
+  const pageLabel = (r: MenuRole) => contentPages.find((c) => c.role === (LINKED_SOURCE[r] ?? r))?.label ?? allRoles.find((x) => x.key === r)?.label ?? r;
+
   /**
-   * ❷ の「タブの名前と組み合わせを保存して LINE に反映」: 同じ段（出す相手）のメニューを全部作り直す。
-   * タブの文言・識別名は、いま開いているメニューのものを組の全部にそろえる（1枚だけ違うと、切り替えた先でタブが変わって見える）。
-   * 送る前に全部を点検し、1枚でも問題があれば何も送らない
+   * LINE と違うメニュー（古い内容のまま・まだ登録していない）を、保存行から集める。
+   * まだ作っていない（保存行も、中身の元も無い）メニューは数えない。予約の段は、出す前なので数えない（開いているものを除く）
    */
-  const registerGroup = async () => {
-    const members = allRoles.filter((r) => r.group === currentGroup).sort((a, b) => defaultTabsFor(a.key).position - defaultTabsFor(b.key).position);
-    // 予約の段（タブなしの1枚ずつ）は、開いている1枚だけ
-    if (currentGroup === 'reserved' || members.length <= 1) {
-      await registerToLine().catch(() => undefined);
+  const pendingFrom = (rows: SavedRichMenu[], include: MenuRole | null) =>
+    allRoles
+      .filter((r) => r.group !== 'reserved' || r.key === include)
+      .map((r) => {
+        const row = rows.find((m) => roleOf(m) === r.key) ?? null;
+        const src = LINKED_SOURCE[r.key];
+        if (!row && !(src && rows.some((m) => roleOf(m) === src))) return null;
+        const d = defOf(r.key, rows);
+        const why = !row?.line_rich_menu_id ? 'まだ LINE に登録していない' : d.registeredSig !== menuSignature(d) ? 'LINE は古い内容のまま' : '';
+        return why ? { key: r.key, group: r.group as string, label: pageLabel(r.key), why, def: d } : null;
+      })
+      .filter((x): x is { key: MenuRole; group: string; label: string; why: string; def: RichMenuDef } => !!x);
+
+  /**
+   * 「LINE に反映」（2026-12-04。保存・タブの組・LINE への登録が別々のボタンで迷ったので、1つにまとめた）
+   *   1. 開いているメニューに未保存の変更があれば保存する（同じ中身を使うメニューにも入る）
+   *   2. タブ付きなら、タブの文言・識別名を同じ組のほかのメニューにもそろえて保存する（1枚だけ違うと、切り替えた先でタブが変わって見える）
+   *   3. LINE と違うメニューを全部集めて、確認を出してから、まとめて作り直す。1枚でも空のボタンがあれば何も送らない
+   */
+  const reflectAll = async () => {
+    const probs = richMenuProblems(def);
+    if (probs.length) {
+      showError(`このままでは LINE に反映できません（${probs.join('、')}）`);
       return;
     }
-    setBusy('register');
+    // まだ保存していないメニュー（見本のまま）も、保存してから反映する
+    const wasDirty = dirty || !current;
     try {
-      const defs = members.map((m) => {
-        const d = m.key === role ? def : defOf(m.key);
-        const tabs = def.tabs && d.tabs ? { ...def.tabs, position: defaultTabsFor(m.key).position } : d.tabs;
-        return { key: m.key, def: m.key === role ? d : { ...d, tabs } };
-      });
-      // 先に全部点検する（空のボタンがあればここでエラー）
-      defs.forEach((x) => buildRichMenuObject(x.def));
+      if (wasDirty) await save();
+      setBusy('register');
+      let rows = await getSavedRichMenus();
+      // 2. タブの文言・識別名を組にそろえる（位置は各メニューのもの）
+      const myTabs = (rows.find((m) => roleOf(m) === role)?.definition as RichMenuDef | undefined)?.tabs ?? null;
+      if (myTabs && currentGroup && currentGroup !== 'reserved') {
+        let changed = false;
+        for (const m of allRoles.filter((r) => r.group === currentGroup && r.key !== role)) {
+          const row = rows.find((x) => roleOf(x) === m.key);
+          const d = row?.definition as RichMenuDef | undefined;
+          if (!row || !d?.tabs) continue;
+          const next = { ...myTabs, position: defaultTabsFor(m.key).position };
+          if (JSON.stringify(d.tabs) === JSON.stringify(next)) continue;
+          await saveRichMenu({ id: row.id, name: row.name, definition: { ...d, tabs: next }, image_url: row.image_url, line_rich_menu_id: row.line_rich_menu_id, alias_id: row.alias_id });
+          changed = true;
+        }
+        if (changed) rows = await getSavedRichMenus();
+      }
+      // 3. LINE と違うメニューを集める
+      const targets = pendingFrom(rows, role);
+      if (!targets.length) {
+        setSaved(rows);
+        showToast('LINE のメニューは、すべてこの画面と同じです');
+        return;
+      }
+      for (const t of targets) {
+        try {
+          buildRichMenuObject(t.def);
+        } catch (e: any) {
+          throw new Error(`「${t.label}」: ${e?.message ?? '空のボタンがあります'}`);
+        }
+      }
+      const individually = targets.some((t) => t.group !== 'registered');
       const ok = await appConfirm({
-        title: `「${GROUP_TAGS[currentGroup].name}」の ${members.length} 枚を LINE に反映します`,
-        message: `${members.map((m) => `・${m.label}`).join('\n')}\n\n反映すると、これらのメニューが出ている人の LINE がすぐ新しい内容に変わります。`,
+        title: `${targets.length} 枚のメニューを LINE に反映します`,
+        message:
+          `${targets.map((t) => `・${GROUP_TAGS[t.group]?.name ?? ''} › ${t.label}（${t.why}）`).join('\n')}\n\n` +
+          '反映すると、これらのメニューが出ている人の LINE がすぐ新しい内容に変わります。' +
+          (individually ? '\n1人ずつ紐づけている人（未登録の人・管理者など）は、作り直したメニューに付け直します（未登録の人は名簿GASの毎晩の同期で付け直ります）。' : ''),
         confirmLabel: 'まとめて反映する',
       });
-      if (!ok) return;
-      let hadOld = false;
-      let firstId: string | null = null;
-      for (const x of defs) {
-        const rows = await getSavedRichMenus();
-        const r = await registerOne(x.key, x.def, x.key === role ? await imageBlob() : null, rows);
-        hadOld = hadOld || !!r.old;
-        if (!firstId) firstId = r.richMenuId;
+      if (!ok) {
+        setSaved(rows);
+        if (wasDirty) showToast('保存だけしました（LINE は前のままです）');
+        return;
+      }
+      let adminHadOld = false;
+      for (const t of targets) {
+        const r = await registerOne(t.key, t.def, null, await getSavedRichMenus());
+        if (t.group === 'admin' && r.old) adminHadOld = true;
       }
       // 管理者の組: 作り直すと紐づけが外れるので、前に登録してあったなら1枚目に紐づけ直す
-      if (currentGroup === 'admin' && hadOld && firstId) await richMenuApi('link_admins', { richMenuId: firstId });
-      const rows = await getSavedRichMenus();
+      if (adminHadOld) {
+        const entry = (await getSavedRichMenus()).find((m) => roleOf(m) === 'admin_normal')?.line_rich_menu_id ?? null;
+        if (entry) await richMenuApi('link_admins', { richMenuId: entry });
+      }
+      rows = await getSavedRichMenus();
       setSaved(rows);
       openRole(role, rows);
       await loadLine();
-      showToast(`「${GROUP_TAGS[currentGroup].name}」の ${members.length} 枚を LINE に反映しました`);
+      showToast(`${targets.length} 枚を LINE に反映しました。「この人だけに反映」で実機を確認してください`);
     } catch (e: any) {
       showError(e?.message ?? 'LINE への反映に失敗しました');
       await Promise.all([loadSaved(), loadLine()]);
@@ -633,12 +635,14 @@ export const RichMenuManager: React.FC = () => {
     const d = defOf(r);
     return d.registeredSig !== menuSignature(d);
   };
+  /** まだ作っていないメニュー（保存行も、中身の元の保存行も無い）。反映の対象にしない */
+  const notCreated = (r: MenuRole) => r !== role && !savedFor(r) && !(LINKED_SOURCE[r] && savedFor(LINKED_SOURCE[r]!));
   /** 段（出す相手）ごとの、LINE に反映できていないメニュー（古いまま・まだ登録していない）。予約の段は、出す前なので数えない */
   const pendingIn = (group: string): Array<{ key: MenuRole; label: string; why: string }> =>
     group === 'reserved'
       ? []
       : allRoles
-          .filter((r) => r.group === group)
+          .filter((r) => r.group === group && !notCreated(r.key))
           .map((r) => ({ key: r.key, label: r.label, why: !(r.key === role ? lineId : savedFor(r.key)?.line_rich_menu_id) ? 'まだ LINE に登録していない' : roleOutdated(r.key) ? 'LINE は古い内容のまま' : '' }))
           .filter((x) => x.why);
   const pendingAll = savedLoaded ? ROLE_GROUPS.flatMap((g) => pendingIn(g.key).map((x) => ({ ...x, group: GROUP_TAGS[g.key].name }))) : [];
@@ -657,12 +661,10 @@ export const RichMenuManager: React.FC = () => {
     if (!(await appConfirm({ title: '友だち全員の既定メニューにしますか？', message: '「ホーム → マイメニュー」が、1人ずつ紐づけていない友だち全員に、すぐ出ます。\n未登録の人・管理者など、1人ずつ紐づけてある人は変わりません。\n戻すときは、下の一覧の「既定を解除」を押します。', confirmLabel: '全員の既定にする' }))) return;
     await withLine('default', async () => { await richMenuApi('set_default', { richMenuId: homeLineId }); showToast('全員の既定メニューにしました'); });
   };
-  /** ❷ で一度に反映する枚数（予約の段は1枚ずつ） */
-  const groupSize = currentGroup === 'reserved' ? 1 : allRoles.filter((r) => r.group === currentGroup).length;
   /** 人に紐づける前の点検: 同じ組に反映できていないメニューがあれば、エラーで知らせて止める（タブで切り替えた先が古いままになるため） */
   const assertGroupReflected = () => {
     const p = pendingIn(currentGroup);
-    if (p.length) throw new Error(`同じ組に、LINE に反映できていないメニューがあります（${p.map((x) => `${x.label}: ${x.why}`).join('、')}）。「タブの名前と組み合わせを保存して LINE に反映」を先に押してください。このままだと、タブで切り替えた先に古いメニューが出ます`);
+    if (p.length) throw new Error(`同じ組に、LINE に反映できていないメニューがあります（${p.map((x) => `${x.label}: ${x.why}`).join('、')}）。先に「LINE に反映」を押してください。このままだと、タブで切り替えた先に古いメニューが出ます`);
   };
 
   return (
@@ -675,7 +677,7 @@ export const RichMenuManager: React.FC = () => {
               リッチメニュー
             </h2>
             <p className="text-base text-slate-500 mt-1">
-              公式LINEの下に出るメニューを作ります。「1 中身を作る」でメニュー1枚ごとの中身を作って保存し、「2 対象ごとのリッチメニュー構成」で、だれにどのタブで出すかを決めて LINE に反映します。
+              公式LINEの下に出るメニューを作ります。「1 中身を作る」でボタンの名前や行き先を、「2 対象ごとのリッチメニュー構成」でだれにどのタブで出すかを直します。直したら「LINE に反映」を押すだけで、関係するメニューがまとめて新しくなります。
             </p>
           </div>
         </div>
@@ -787,13 +789,15 @@ export const RichMenuManager: React.FC = () => {
 
             {/* ❶ で保存も LINE への反映もできる。反映は、この中身を使っているメニュー全部をまとめて作り直す（1枚ずつだと一部だけ古いまま残った。2026-12-01） */}
             <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-3 py-3 space-y-2">
-              <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy || !!linkedSource} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
-                {busy === 'save' ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} 保存する
+              {/* 案1（2026-12-04）: 押すボタンは「LINE に反映」1つ。保存も、同じ中身・同じタブの組のメニューへの反映もまとめてする。
+                  下書きのまま置いておきたいときだけ、小さい「下書き保存」を使う */}
+              <button onClick={() => reflectAll()} disabled={!!busy || !!linkedSource} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50" title="保存して、LINE と違うメニューを全部作り直します（押すと一覧の確認が出ます）">
+                {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} LINE に反映
               </button>
-              <button onClick={() => registerContent()} disabled={!!busy || !!linkedSource} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50" title="保存して、この中身を使っているメニュー全部を LINE に作り直します（押すと確認が出ます）">
-                {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} 保存して LINE に反映（{1 + linkedRolesOf(contentRole).length} 枚）
+              <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy || !!linkedSource} className="flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900 underline disabled:opacity-50" title="この画面にだけ保存します。LINE のメニューは変わりません">
+                {busy === 'save' ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} 下書き保存（LINE は変わらない）
               </button>
-              <p className="text-sm text-slate-600">「保存する」だけでは LINE のメニューは変わりません。「保存して LINE に反映」を押すと、この中身を使っているメニューが全部、新しい内容に変わります。</p>
+              <p className="text-sm text-slate-600">「LINE に反映」を押すと、保存して、この中身を使っているメニューが全部、新しい内容に変わります。押す前に、変わるメニューの一覧が出ます。</p>
               <p className="text-sm text-slate-600">
                 この中身を使っているところ:{' '}
                 {[contentRole, ...linkedRolesOf(contentRole)].map((r) => allRoles.find((x) => x.key === r)?.label).filter(Boolean).join('、')}
@@ -1040,7 +1044,13 @@ export const RichMenuManager: React.FC = () => {
                 </li>
               ))}
             </ul>
-            <p className="mt-1 text-sm text-red-700">中身を直したときは「1 中身を作る」の「保存して LINE に反映」、タブを直したときは名前を押して選び、下の「タブの名前と組み合わせを保存して LINE に反映」を押してください。反映するまで、LINE には前の内容が出ます。</p>
+            {/* 案3（2026-12-04）: どのボタンを押せば終わるかを探さなくてよいように、ここから全部まとめて反映できる */}
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <button onClick={() => reflectAll()} disabled={!!busy} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50">
+                {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} まとめて LINE に反映（{pendingAll.length} 枚）
+              </button>
+              <span className="text-sm text-red-700">押すと、反映するメニューの一覧が出ます。反映するまで、LINE には前の内容が出ます。</span>
+            </div>
           </div>
         )}
         {/* 段ごとに、左に色付きの名札（だれに出すか）、右にメニューをタブの並び順で「→」でつないで出す（2026-12-01。
@@ -1185,20 +1195,15 @@ export const RichMenuManager: React.FC = () => {
                     </div>
                   ))}
                   <p className="col-span-full text-slate-500">
-                    タブ切替は、同じ組のメニュー（2つか3つ）をそれぞれ LINE に反映し、どれにも同じ文言・同じ識別名を入れると動きます。押した人にだけ切り替わります。
+                    タブの文言と識別名は、「LINE に反映」を押すと同じ組のほかのメニューにもそろえて入ります。押した人にだけ切り替わります。
                   </p>
-                  <div className="col-span-full">
-                    <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy} className="flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900 underline disabled:opacity-50" title="タブの文言を、この画面にだけ保存します。LINE のメニューは変わりません">
-                      {busy === 'save' ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} タブの文言を保存する（LINE は変わらない）
-                    </button>
-                  </div>
                 </div>
               )}
             </div>
 
-            {/* ① 保存して LINE に反映。LINE のメニューは書き換えられないので、反映のたびに作り直す */}
+            {/* ① LINE に反映（2026-12-04 に1つのボタンにまとめた。保存・タブを組にそろえる・LINE への作り直しを一度にする） */}
             <div className={`rounded-lg border px-3 py-3 space-y-2 ${!lineId || lineOutdated ? 'border-amber-300 bg-amber-50' : 'border-emerald-200 bg-emerald-50/50'}`}>
-              <p className="text-sm font-bold text-slate-700">タブの名前と組み合わせ</p>
+              <p className="text-sm font-bold text-slate-700">LINE への反映</p>
               <p className={`text-sm font-bold ${!lineId || lineOutdated ? 'text-amber-800' : 'text-emerald-700'}`}>
                 {!lineId
                   ? '⚠ まだ LINE に登録していません'
@@ -1207,8 +1212,11 @@ export const RichMenuManager: React.FC = () => {
                     : '✓ LINE のメニューはこの内容と同じです'}
               </p>
               <div className="flex flex-wrap items-center gap-3">
-                <button onClick={() => registerGroup()} disabled={!!busy || richMenuProblems(def).length > 0} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50">
-                  {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} {groupSize > 1 ? `タブの名前と組み合わせを保存して LINE に反映（${groupSize} 枚）` : 'LINE に反映する'}
+                <button onClick={() => reflectAll()} disabled={!!busy || richMenuProblems(def).length > 0} className="flex items-center gap-1.5 px-4 py-2.5 text-base font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50" title="保存して、LINE と違うメニューを全部作り直します（押すと一覧の確認が出ます）">
+                  {busy === 'register' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} LINE に反映
+                </button>
+                <button onClick={() => save().catch((e) => showError(e.message))} disabled={!!busy} className="flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900 underline disabled:opacity-50" title="この画面にだけ保存します。LINE のメニューは変わりません">
+                  {busy === 'save' ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} 下書き保存（LINE は変わらない）
                 </button>
               </div>
               {/* 動きが空のボタンがあると LINE に断られるので、押す前にここで知らせる（2026-12-01） */}
@@ -1234,7 +1242,7 @@ export const RichMenuManager: React.FC = () => {
             {/* ② 見え方を確かめる */}
             <div className="rounded-lg border border-slate-200 px-3 py-3 space-y-2">
               <p className="text-sm font-bold text-slate-700">見え方を確かめる</p>
-              {lineOutdated && <p className="text-sm text-amber-700">いま反映すると、LINE にある古い内容が出ます。先に「タブの名前と組み合わせを保存して LINE に反映」を押してください。</p>}
+              {lineOutdated && <p className="text-sm text-amber-700">いま反映すると、LINE にある古い内容が出ます。先に「LINE に反映」を押してください。</p>}
             <div className="flex flex-wrap items-center gap-2">
               {/* 相手を選んで、その人にだけ反映（週次配信の「この人に送る」と同じ一覧） */}
               <select
