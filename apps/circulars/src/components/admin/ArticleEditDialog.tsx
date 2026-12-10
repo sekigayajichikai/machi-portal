@@ -5,12 +5,13 @@
  * モーダルダイアログです。
  */
 
+import { imageSize, isImageOnly, shouldShowTall } from '@/lib/imageDisplay';
 import React, { useState, useEffect, useRef } from 'react';
 import { Article, Category, Priority, Visibility, Attachment } from '@cc-saas/shared';
 import { X, Save, Loader2, Eye, EyeOff, Pin, Calendar, Image as ImageIcon, Upload, Trash2, FileText } from 'lucide-react';
 import { uploadImage, deleteImage } from '@cc-saas/shared/services/data/storageService';
 import { RichTextEditor } from './RichTextEditor';
-import { showError, appConfirm } from '@/components/ui/feedback';
+import { showError, showToast, appConfirm } from '@/components/ui/feedback';
 
 /**
  * ArticleEditDialogコンポーネントのProps
@@ -163,6 +164,15 @@ export const ArticleEditDialog: React.FC<ArticleEditDialogProps> = ({
         if (!formData.thumbnail_url && updatedImages.length > 0) {
           updateField('thumbnail_url', updatedImages[0].url);
         }
+        // 1枚目の画像が漫画・チラシらしいとき（本文が無い、または縦長）は、表示方法を「縦長表示」に自動で選ぶ。
+        // 「切り取り」のままだと、公開側で細い帯しか出ず読めない（lib/imageDisplay.ts）。あとから選び直せる
+        if (uploadedImages.length === 0 && (formData.image_display || 'thumbnail') === 'thumbnail') {
+          const size = await imageSize(files[0]);
+          if (shouldShowTall(formData.content, size)) {
+            updateField('image_display', 'tall');
+            showToast('画像の表示方法を「縦長表示」にしました（漫画・チラシ向け。画像の左上で変えられます）', 'info');
+          }
+        }
       }
     } catch (error) {
       console.error('画像アップロード処理エラー:', error);
@@ -247,7 +257,10 @@ export const ArticleEditDialog: React.FC<ArticleEditDialogProps> = ({
 
     setIsSaving(true);
     try {
-      await onSave(article.id, formData);
+      // 本文の無い「画像だけの記事」を「切り取り」のまま保存しない（公開側で読めなくなる）。縦長表示にして保存する
+      const hasImage = (formData.attachments || []).some((att) => att.type === 'image');
+      const toSave = hasImage && isImageOnly(formData.content) && (formData.image_display || 'thumbnail') === 'thumbnail' ? { ...formData, image_display: 'tall' as const } : formData;
+      await onSave(article.id, toSave);
       onCancel(); // ダイアログを閉じる
     } catch (error) {
       console.error('保存エラー:', error);

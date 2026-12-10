@@ -345,6 +345,11 @@ const CircularsView: React.FC<CircularsViewProps> = ({ isSimpleMode, previewNews
     const thumbUrl = article.thumbnail_url || article.attachments?.find((a: any) => a.type === 'image')?.url;
     const fit = article.thumbnail_fit === 'contain' ? 'object-contain' : 'object-cover';
     const images = article.attachments?.filter((a: any) => a.type === 'image') || [];
+    // 本文も要約も無い「画像だけの記事」（4コマ漫画など）は、画像が中身そのもの。
+    // 切り取った帯（高さ192px）で出すと読めず、開く手段も無かった（2026-12-01、12月号の4コマ漫画）。
+    // 表示方法の設定にかかわらず、全体を出してタップで拡大できるようにする
+    const imageOnly = !(article.content || '').trim() && !(article.summary || '').trim();
+    const imageDisplay = imageOnly ? 'tall' : article.image_display;
 
     return (
       <div
@@ -360,17 +365,17 @@ const CircularsView: React.FC<CircularsViewProps> = ({ isSimpleMode, previewNews
       >
         {/* 画像表示 */}
         {thumbUrl && (
-          article.image_display === 'tall' ? (
-            <div className="w-full bg-slate-100 cursor-pointer flex justify-center" onClick={() => setLightboxUrl(thumbUrl)}>
+          imageDisplay === 'tall' ? (
+            <div className="w-full bg-slate-100 cursor-pointer flex flex-col items-center" onClick={() => setLightboxUrl(thumbUrl)}>
               <img src={thumbUrl} alt="" className="w-full sm:max-w-md h-auto" />
-              <p className="text-center text-xs text-slate-400 py-1">タップで拡大</p>
+              <p className="text-center text-xs text-slate-500 py-1">タップで拡大</p>
             </div>
-          ) : article.image_display === 'full' ? (
-            <div className="w-full bg-slate-100 max-h-64 overflow-hidden flex items-center justify-center">
+          ) : imageDisplay === 'full' ? (
+            <div className="w-full bg-slate-100 max-h-64 overflow-hidden flex items-center justify-center cursor-pointer" onClick={() => setLightboxUrl(thumbUrl)}>
               <img src={thumbUrl} alt="" className="w-full h-auto object-contain max-h-64" />
             </div>
           ) : (
-            <div className="w-full h-48 bg-slate-100 overflow-hidden">
+            <div className="w-full h-48 bg-slate-100 overflow-hidden cursor-pointer" onClick={() => setLightboxUrl(thumbUrl)}>
               <img src={thumbUrl} alt="" className={`w-full h-full ${fit}`} />
             </div>
           )
@@ -843,8 +848,9 @@ const CircularsView: React.FC<CircularsViewProps> = ({ isSimpleMode, previewNews
           className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-2"
           onClick={() => setLightboxUrl(null)}
         >
+          {/* 縦長の画像（4コマ漫画など）は、幅を画面に合わせて縦に送って読めるようにする（高さに合わせると字が小さくて読めない） */}
           <div className="max-w-full max-h-full overflow-auto">
-            <img src={lightboxUrl} alt="" className="max-w-none" style={{ maxHeight: '90vh' }} />
+            <img src={lightboxUrl} alt="" className="w-full max-w-2xl h-auto mx-auto" />
           </div>
         </div>
       )}

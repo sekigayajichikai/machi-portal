@@ -6,6 +6,7 @@
  * ズーム対応、複数切り抜き、新規記事作成、連続作業対応。
  */
 
+import { imageSize, shouldShowTall } from '@/lib/imageDisplay';
 import { PDFJS_DOC_OPTIONS } from '@/lib/pdfConfig';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactCrop, { type Crop, type PixelCrop } from 'react-image-crop';
@@ -322,6 +323,9 @@ export const ImageCropPage: React.FC<ImageCropPageProps> = ({
         }
         if (item.imageFull) {
           updates.image_display = 'full';
+        } else if (currentAttachments.every((a: any) => a.type !== 'image') && (article?.image_display || 'thumbnail') === 'thumbnail') {
+          // 1枚目の画像が漫画・チラシらしいとき（本文が無い、または縦長）は「縦長表示」にする（lib/imageDisplay.ts）
+          if (shouldShowTall(article?.content, await imageSize(item.blob))) updates.image_display = 'tall';
         }
         await updateArticle(articleId, updates);
 
